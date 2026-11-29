@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 static int dois_vez;                     // quem escolhe agora: 0 ou 1
 static int dois_cur;                     // o card em foco
+static float dois_troca_t;                // quando o JOGADOR 2 passou a escolher (t_fase)
 
 // Os cards: os perfis que existem, na ordem, e o visitante (-1) no fim.
 static int dois_opcoes(int *op)
@@ -93,11 +94,13 @@ static bool dois_tecla(int k, int e)
     if (k >= '1' && k < '1' + n && dois_livre(op[k - '1'])) { dois_cur = k - '1'; k = KEY_ENTER; }
     if (k == KEY_BKSP) { dois_volta(); return true; }
     if (k != KEY_ENTER || !dois_livre(op[dois_cur])) return true;
+    if (dois_vez == 1 && t_fase - dois_troca_t < 0.3f) return true;   // (o toque duplo do JOGADOR 1 nao escolhe pelo 2)
     som_toca(SOM_FICHA);
     dois_perfil[dois_vez] = op[dois_cur];
     if (dois_vez == 0 && n > 1) {                // agora o JOGADOR 2, no que ele escolheu da ultima vez
         if (dois_perfil[1] >= 0 && dois_perfil[1] == dois_perfil[0]) dois_perfil[1] = -1;
         dois_vez = 1;
+        dois_troca_t = t_fase;
         dois_cur = dois_card_de(dois_perfil[1]);
         return true;
     }

@@ -1598,13 +1598,16 @@ static void mesa_em_movimento(void)
         trata_tecla(KEY_ENTER); trata_tecla(KEY_LEFT);   // de novo a BIA; o 2 vai do visitante para a ANA
         CONFERE(dois_vez == 1 && dois_cur == 1, "o JOGADOR 2 na ANA (%d)", dois_cur);
         trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_DOIS, "o ENTER logo depois da troca nao escolhe pelo JOGADOR 2 (o toque duplo)");
+        dado_passo(0.35f);
+        trata_tecla(KEY_ENTER);
         CONFERE(fase == F_LOJA && modo == M_DOIS && !strcmp(J[0].nome, "BIA") && !strcmp(J[1].nome, "ANA")
                 && J[0].cor == C_CELESTE && J[1].cor == C_ROSA, "a partida abre com os nomes dos perfis e as cores de sempre (%s, %s)", J[0].nome, J[1].nome);
         dois_perfil[0] = dois_perfil[1] = -1;
         dois_abre();
         CONFERE(dois_perfil[0] == 0 && dois_perfil[1] == 1 && dois_cur == 0, "a ultima escolha volta escolhida");
         trata_tecla(KEY_RIGHT); trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);   // o 1 visitante
-        trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);                           // e o 2 tambem (da ANA para o visitante)
+        dado_passo(0.35f); trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);        // e o 2 tambem (da ANA para o visitante)
         CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "VISITANTE 1") && !strcmp(J[1].nome, "VISITANTE 2"),
                 "os dois podem ser visitantes (%s, %s)", J[0].nome, J[1].nome);
         // No toque (ou no clique): o card escolhe, o do JOGADOR 1 fica apagado
@@ -1620,6 +1623,7 @@ static void mesa_em_movimento(void)
             dado_mouse(GFX_W / 2 - 100, 240, 3);
             CONFERE(fase == F_DOIS && dois_vez == 0, "o toque no lugar do JOGADOR 1: ele escolhe de novo");
             dado_desenha(); dado_mouse(256 + 64, 120, 3);
+            dado_passo(0.35f);
             dado_desenha(); dado_mouse(398 + 64, 120, 3);
             CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "ANA") && !strcmp(J[1].nome, "VISITANTE"), "pelo toque: %s e %s", J[0].nome, J[1].nome);
             mouse_x = mx0; mouse_y = my0; armada.ativo = false;
@@ -5476,13 +5480,42 @@ int main(void)
                         && perfis[2].runs == 2 && !perfis[0].nome[0], "PER9 -> PERA: o tempo de jogo comeca em zero");
                 perfis[1].segundos = 12345;
                 perfis_salva();
-                char b[8];
-                salva_le("perfis", b, sizeof b);
-                CONFERE(!memcmp(b, "PERA1", 5), "gravado de novo: o formato novo (%.5s)", b);
+                {   // O arquivo dos perfis segue no "PER9" de antes, do mesmo
+                    // tamanho (um jogo mais velho o abre); o tempo vai a parte.
+                    static char b[16 + 2 * sizeof(perfil_9_t[N_PERFIS])];
+                    int nb = salva_le("perfis", b, sizeof b);
+                    CONFERE(!memcmp(b, "PER91", 5) && nb == 5 + (int)(2 * sizeof(perfil_9_t[N_PERFIS])),
+                            "gravado de novo: o formato de antes, do mesmo tamanho (%.5s, %d)", b, nb);
+                }
                 perfil_t copia[N_PERFIS];
                 memcpy(copia, perfis, sizeof copia);
                 memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
-                CONFERE(!memcmp(copia, perfis, sizeof copia) && perfis[1].segundos == 12345 && perfil_atual == 1, "PERA lido igual, com o tempo");
+                CONFERE(!memcmp(copia, perfis, sizeof copia) && perfis[1].segundos == 12345 && perfil_atual == 1, "PER9 + tempo lido igual, com o tempo");
+                // O lugar apagado e refeito com outro nome (num jogo mais
+                // velho, que nao conhece o tempo): o tempo nao passa para ele.
+                snprintf(perfis[1].nome, sizeof perfis[1].nome, "NOVO");
+                {
+                    static perfil_9_t v9[N_PERFIS];
+                    static char b[16 + 2 * sizeof v9];
+                    memset(v9, 0, sizeof v9);
+                    for (int i = 0; i < N_PERFIS; i++) memcpy(&v9[i], &perfis[i], PERFIL_9_USADO);
+                    memcpy(b, "PER91", 5); hex_de(v9, sizeof v9, b + 5); salva_grava("perfis", b);   // (so os perfis: o tempo ficou o de antes)
+                }
+                perfis_lidos = false; perfis_le();
+                CONFERE(!strcmp(perfis[1].nome, "NOVO") && perfis[1].segundos == 0, "perfil refeito com outro nome: o tempo comeca do zero (%u)", (unsigned)perfis[1].segundos);
+                memcpy(perfis, copia, sizeof perfis); perfis_salva();
+                // "PERA" (o teste que gravava o tempo junto dos perfis): abre
+                // com o tempo, e gravado de novo volta a "PER9".
+                {
+                    static char b[16 + 2 * sizeof perfis];
+                    memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
+                    salva_grava("tempo", "");
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345 && !strcmp(perfis[1].nome, "NOVE"), "PERA aberto com o tempo (%u)", (unsigned)perfis[1].segundos);
+                    perfis_salva();
+                    salva_le("perfis", b, sizeof b);
+                    CONFERE(!memcmp(b, "PER9", 4), "PERA gravado de novo vira PER9 (%.4s)", b);
+                }
 
                 // O tempo conta so jogando, para depois de 5 minutos sem
                 // tecla nem clique, e vai gravado sem ser a cada quadro.

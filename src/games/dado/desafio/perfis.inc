@@ -168,17 +168,54 @@ static bool de_hex(const char *s, void *p, size_t n)
     return true;
 }
 
-// "PERA" (o decimo formato) + perfil escolhido por ultimo + os tres perfis em
-// hexadecimal.
+// O tempo de jogo fica numa chave dele ("tempo"), fora dos perfis: o arquivo
+// dos perfis segue no formato de antes ("PER9"), que um jogo mais velho ainda
+// abre (e regrava intacto). "TEM1" + para cada lugar o nome (12 bytes) e os
+// segundos, em hexadecimal: o tempo so volta para o perfil de mesmo nome
+// (um lugar apagado e refeito num jogo mais velho comeca do zero).
+static void tempo_salva(void)
+{
+    static char buf[8 + N_PERFIS * 2 * (12 + 4) + 1];
+    tempo_sujo = false;
+    tempo_por_salvar = 0;
+    memcpy(buf, "TEM1", 4);
+    char *o = buf + 4;
+    for (int i = 0; i < N_PERFIS; i++) {
+        uint8_t s[4] = { (uint8_t)(perfis[i].segundos >> 24), (uint8_t)(perfis[i].segundos >> 16),
+                         (uint8_t)(perfis[i].segundos >> 8), (uint8_t)perfis[i].segundos };
+        hex_de(perfis[i].nome, 12, o); o += 24;
+        hex_de(s, 4, o); o += 8;
+    }
+    *o = 0;
+    salva_grava("tempo", buf);
+}
+static void tempo_le(void)
+{
+    char buf[8 + N_PERFIS * 2 * (12 + 4) + 1];
+    int n = salva_le("tempo", buf, (int)sizeof buf);
+    if (n != 4 + N_PERFIS * 32 || memcmp(buf, "TEM1", 4)) return;
+    for (int i = 0; i < N_PERFIS; i++) {
+        char nome[12];
+        uint8_t s[4];
+        if (!de_hex(buf + 4 + i * 32, nome, 12) || !de_hex(buf + 4 + i * 32 + 24, s, 4)) return;
+        if (perfis[i].nome[0] && !memcmp(nome, perfis[i].nome, 12))
+            perfis[i].segundos = (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[2] << 8 | s[3];
+    }
+}
+
+// "PER9" + perfil escolhido por ultimo + os tres perfis em hexadecimal (o
+// tempo de jogo vai a parte: tempo_salva).
 static void perfis_salva(void)
 {
-    static char buf[8 + 2 * sizeof perfis + 1];
-    tempo_sujo = false;                  // o tempo de jogo vai junto
-    tempo_por_salvar = 0;
-    memcpy(buf, "PERA", 4);
+    static char buf[8 + 2 * sizeof(perfil_9_t[N_PERFIS]) + 1];
+    static perfil_9_t v[N_PERFIS];
+    memset(v, 0, sizeof v);
+    for (int i = 0; i < N_PERFIS; i++) memcpy(&v[i], &perfis[i], PERFIL_9_USADO);
+    memcpy(buf, "PER9", 4);
     buf[4] = (char)('0' + (perfil_atual < 0 ? 0 : perfil_atual));
-    hex_de(perfis, sizeof perfis, buf + 5);
+    hex_de(v, sizeof v, buf + 5);
     salva_grava("perfis", buf);
+    tempo_salva();
 }
 
 // O texto inteiro guardado na chave. Quem leu pode ter cortado: o espaco de
@@ -233,6 +270,7 @@ static void perfis_le(void)
         perfil_atual = -1;
         salvo_estragado("perfis", buf, "Os perfis salvos não abriram: uma cópia ficou guardada à parte.");
     }
+    tempo_le();                          // o tempo de jogo de cada um (a chave dele)
 }
 static bool perfis_le_de(const char *buf, int n)
 {
@@ -328,7 +366,7 @@ static bool perfis_le_de(const char *buf, int n)
         memset(lido, 0, sizeof lido);
         for (int i = 0; i < N_PERFIS; i++) memcpy(&lido[i], &v[i], PERFIL_9_USADO);
     } else if (n != 5 + (int)(2 * sizeof perfis) || memcmp(buf, "PERA", 4)
-               || !de_hex(buf + 5, lido, sizeof lido)) return false;
+               || !de_hex(buf + 5, lido, sizeof lido)) return false;   // ("PERA": um teste da v1.60 que gravava o tempo junto; lido, volta a "PER9")
     // De qualquer formato de antes das conquistas: o item que um chefe ja
     // tinha aberto ganha a conquista dele (so aqui, na conversao). O "PER8"
     // (o mesmo perfil, sem as conquistas da v1.26) ganha so as novas. E de
@@ -630,7 +668,7 @@ static void tempo_passo(float dt)
         if (tempo_sujo) tempo_por_salvar += dt;
     }
     bool acabou = fase != tempo_fase_ant && (fase == F_FIM || fase == F_RFIM);
-    if (tempo_sujo && (acabou || (tempo_jogando_ant && !jogando) || tempo_por_salvar >= TEMPO_SALVA)) perfis_salva();
+    if (tempo_sujo && (acabou || (tempo_jogando_ant && !jogando) || tempo_por_salvar >= TEMPO_SALVA)) tempo_salva();
     tempo_fase_ant = fase;
     tempo_jogando_ant = jogando;
 }

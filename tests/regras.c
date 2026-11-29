@@ -5505,16 +5505,25 @@ int main(void)
                 CONFERE(!strcmp(perfis[1].nome, "NOVO") && perfis[1].segundos == 0, "perfil refeito com outro nome: o tempo comeca do zero (%u)", (unsigned)perfis[1].segundos);
                 memcpy(perfis, copia, sizeof perfis); perfis_salva();
                 // "PERA" (o teste que gravava o tempo junto dos perfis): abre
-                // com o tempo, e gravado de novo volta a "PER9".
+                // com o tempo (o maior: o dele ou o da chave), e ja volta a
+                // "PER9", com o tempo na chave.
                 {
                     static char b[16 + 2 * sizeof perfis];
+                    uint32_t s1 = perfis[1].segundos;
+                    perfis[1].segundos = 100; tempo_salva();          // a chave com menos
+                    perfis[1].segundos = s1;
                     memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
-                    salva_grava("tempo", "");
                     memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
-                    CONFERE(perfis[1].segundos == 12345 && !strcmp(perfis[1].nome, "NOVE"), "PERA aberto com o tempo (%u)", (unsigned)perfis[1].segundos);
-                    perfis_salva();
+                    CONFERE(perfis[1].segundos == 12345 && !strcmp(perfis[1].nome, "NOVE"), "PERA aberto com o maior tempo (%u)", (unsigned)perfis[1].segundos);
                     salva_le("perfis", b, sizeof b);
-                    CONFERE(!memcmp(b, "PER9", 4), "PERA gravado de novo vira PER9 (%.4s)", b);
+                    CONFERE(!memcmp(b, "PER9", 4), "PERA lido ja vira PER9 (%.4s)", b);
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345, "e o tempo foi para a chave (%u)", (unsigned)perfis[1].segundos);
+                    perfis[1].segundos = 100;                          // e uma chave com mais que o PERA: fica a chave
+                    memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
+                    perfis[1].segundos = 12345;
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345, "a chave com mais que o PERA: fica a chave (%u)", (unsigned)perfis[1].segundos);
                 }
 
                 // O tempo conta so jogando, para depois de 5 minutos sem

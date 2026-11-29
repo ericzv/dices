@@ -198,8 +198,9 @@ static void tempo_le(void)
         char nome[12];
         uint8_t s[4];
         if (!de_hex(buf + 4 + i * 32, nome, 12) || !de_hex(buf + 4 + i * 32 + 24, s, 4)) return;
-        if (perfis[i].nome[0] && !memcmp(nome, perfis[i].nome, 12))
-            perfis[i].segundos = (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[2] << 8 | s[3];
+        uint32_t t = (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[2] << 8 | s[3];
+        if (perfis[i].nome[0] && !memcmp(nome, perfis[i].nome, 12) && t > perfis[i].segundos)
+            perfis[i].segundos = t;      // (o "PERA" trazia o tempo junto: fica o maior)
     }
 }
 
@@ -265,12 +266,15 @@ static void perfis_le(void)
     perfil_atual = -1;
     static char buf[16 + 2 * sizeof perfis];
     int n = salva_le("perfis", buf, (int)sizeof buf);
-    if (n > 0 && !perfis_le_de(buf, n)) {
+    bool ok = n > 0 && perfis_le_de(buf, n);
+    if (n > 0 && !ok) {
         memset(perfis, 0, sizeof perfis);
         perfil_atual = -1;
         salvo_estragado("perfis", buf, "Os perfis salvos não abriram: uma cópia ficou guardada à parte.");
     }
     tempo_le();                          // o tempo de jogo de cada um (a chave dele)
+    if (ok && !memcmp(buf, "PERA", 4))
+        perfis_salva();                  // o "PERA" ja volta a "PER9" (com o tempo na chave dele)
 }
 static bool perfis_le_de(const char *buf, int n)
 {

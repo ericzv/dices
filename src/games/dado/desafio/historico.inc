@@ -273,8 +273,10 @@ static void hist_resumo(void)
 {
     const perfil_t *p = &perfis[hist_de];
     char s[64];
-    int x = 34, w = 262, y = HIST_Y0 + 8, dy = 25;
+    int x = 34, w = 262, y = HIST_Y0 + 6, dy = 23;
     ui_painel(x - 12, HIST_Y0, w + 24, HIST_H);
+    tempo_txt(p->segundos, s, sizeof s);         // em qualquer modo, so com alguem jogando (perfis.inc)
+    hist_linha(x, y, w, "Tempo de jogo", s, C_MARFIM); y += dy;
     snprintf(s, sizeof s, "%d", p->runs);
     hist_linha(x, y, w, "Runs no Desafiante", s, C_MARFIM); y += dy;
     int barao = 0;

@@ -464,6 +464,7 @@ static bool des_desenha(void)
     case F_RBOLSAS: desenha_bolsas();   return true;
     case F_HIST:   desenha_historico(); return true;
     case F_ESTILO: desenha_estilo();    return true;
+    case F_DOIS:   desenha_dois();      return true;
     default:       return false;
     }
 }
@@ -471,6 +472,7 @@ static bool des_desenha(void)
 // ESC nas telas de perfil e dificuldade: um passo para tras.
 static void des_esc(void)
 {
+    if (fase == F_DOIS) { dois_volta(); return; }
     if (fase == F_PERFIS && pf_apagando) { pf_apagando = false; return; }
     if (fase == F_RDIFIC && dif_pop) { dif_pop = false; return; }        // o pop-up dos desbloqueios fecha
     if (fase == F_RDIFIC && dif_escolhe) { dif_cur = dif_antes; dif_escolhe = false; return; }   // e o "Trocar de andar" desiste

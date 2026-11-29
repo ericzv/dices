@@ -36,7 +36,38 @@ typedef struct {
     uint8_t  cq_derrotas;                // partidas perdidas para um chefe (Furia)
     uint8_t  legado[8];                  // bit i: o item LEGADO[i] ja estava aberto pela regra de antes (fica aberto)
     uint8_t  cq_reserva[16];             // para as proximas, sem mudar o salvamento
+    uint32_t segundos;                   // o tempo de jogo, em segundos (so com alguem jogando: tempo_passo)
 } perfil_t;
+typedef struct {                         // "PER8" e "PER9": de antes do tempo de jogo, lido e convertido
+    char     nome[12];
+    uint8_t  avatar, nivel;
+    uint8_t  venceu[N_NIVEIS + 1];
+    uint16_t runs;
+    uint16_t partidas;
+    uint8_t  marcos;
+    uint8_t  chefes[N_NIVEIS + 1];
+    uint8_t  bolsa_ult;
+    uint8_t  bolsa_rec[B_MAX];
+    uint32_t bolsas;
+    uint32_t bolsas_vistas;
+    uint64_t conq;
+    uint32_t cq_oponentes;
+    uint32_t cq_crupie;
+    uint16_t cq_vitorias;
+    uint16_t cq_cheias;
+    uint16_t cq_colados;
+    uint16_t cq_rodadas;
+    uint8_t  cq_viuva;
+    uint8_t  cq_encontro[6];
+    uint8_t  cq_derrotas;
+    uint8_t  legado[8];
+    uint8_t  cq_reserva[16];
+} perfil_9_t;
+// O perfil de hoje e o de antes com o tempo de jogo no fim: a conversao copia
+// o comeco inteiro.
+#define PERFIL_9_USADO (offsetof(perfil_9_t, cq_reserva) + sizeof ((perfil_9_t *)0)->cq_reserva)
+_Static_assert(offsetof(perfil_t, cq_reserva) == offsetof(perfil_9_t, cq_reserva)
+               && offsetof(perfil_t, segundos) >= PERFIL_9_USADO, "o perfil novo comeca igual ao de antes");
 typedef struct {                         // "PER7": de antes das conquistas, lido e convertido
     char     nome[12];
     uint8_t  avatar, nivel;
@@ -89,6 +120,12 @@ typedef struct {                         // "PER3": do tempo dos 5 niveis, lido 
 static perfil_t perfis[N_PERFIS];
 static int perfil_atual = -1;
 static bool perfis_lidos;
+// Dois na mesma mesa: o perfil de cada lugar (-1: visitante). Escolhidos na
+// tela de antes da partida (desafio/dois.inc).
+static int dois_perfil[2] = { -1, -1 };
+// O tempo de jogo ainda nao gravado (tempo_passo, no fim do arquivo).
+static bool  tempo_sujo;
+static float tempo_por_salvar;
 
 static void perfis_le(void);
 static bool tem_perfil(void)
@@ -131,11 +168,14 @@ static bool de_hex(const char *s, void *p, size_t n)
     return true;
 }
 
-// "PER9" + perfil escolhido por ultimo + os tres perfis em hexadecimal.
+// "PERA" (o decimo formato) + perfil escolhido por ultimo + os tres perfis em
+// hexadecimal.
 static void perfis_salva(void)
 {
     static char buf[8 + 2 * sizeof perfis + 1];
-    memcpy(buf, "PER9", 4);
+    tempo_sujo = false;                  // o tempo de jogo vai junto
+    tempo_por_salvar = 0;
+    memcpy(buf, "PERA", 4);
     buf[4] = (char)('0' + (perfil_atual < 0 ? 0 : perfil_atual));
     hex_de(perfis, sizeof perfis, buf + 5);
     salva_grava("perfis", buf);
@@ -281,14 +321,21 @@ static bool perfis_le_de(const char *buf, int n)
             lido[i].bolsas = v[i].bolsas;
             lido[i].bolsas_vistas = v[i].bolsas_vistas;
         }
-    } else if (n != 5 + (int)(2 * sizeof perfis) || (memcmp(buf, "PER9", 4) && memcmp(buf, "PER8", 4))
+    } else if (n == 5 + (int)(2 * sizeof(perfil_9_t[N_PERFIS])) && (!memcmp(buf, "PER9", 4) || !memcmp(buf, "PER8", 4))) {
+        // Os de antes do tempo de jogo: tudo igual, com o tempo em zero.
+        static perfil_9_t v[N_PERFIS];
+        if (!de_hex(buf + 5, v, sizeof v)) return false;
+        memset(lido, 0, sizeof lido);
+        for (int i = 0; i < N_PERFIS; i++) memcpy(&lido[i], &v[i], PERFIL_9_USADO);
+    } else if (n != 5 + (int)(2 * sizeof perfis) || memcmp(buf, "PERA", 4)
                || !de_hex(buf + 5, lido, sizeof lido)) return false;
     // De qualquer formato de antes das conquistas: o item que um chefe ja
     // tinha aberto ganha a conquista dele (so aqui, na conversao). O "PER8"
     // (o mesmo perfil, sem as conquistas da v1.26) ganha so as novas. E de
     // qualquer um de antes do "PER9", o que a tabela nova de chefes abre mais
-    // tarde fica aberto para quem ja tinha.
-    bool per8 = !memcmp(buf, "PER8", 4), per9 = !memcmp(buf, "PER9", 4);
+    // tarde fica aberto para quem ja tinha. (O "PERA" e o "PER9" com o tempo
+    // de jogo: nada a converter.)
+    bool per8 = !memcmp(buf, "PER8", 4), per9 = !memcmp(buf, "PER9", 4) || !memcmp(buf, "PERA", 4);
     for (int i = 0; i < N_PERFIS; i++) {
         if (!lido[i].nome[0] || per9) continue;
         if (per8) cq_converte_novas(&lido[i]);
@@ -529,4 +576,70 @@ static bool novidade_do_legado(const novidade_t *x)
     case NV_AMULETO: return legado_de(perfil(), LG_AMULETO, x->v);
     default:         return false;
     }
+}
+
+// ---------------------------------------------------------------------------
+// O tempo de jogo de cada perfil: o tempo de verdade com ele jogando - a run
+// e as partidas dela, o online e, com dois na mesma mesa, os dois perfis
+// escolhidos. Nos menus de fora (a abertura, os perfis, a Colecao, o
+// tutorial) nao conta, e para de contar depois de TEMPO_PARADO sem tecla,
+// clique nem toque (o jogo esquecido aberto). So anda no dado_passo: com o
+// jogo fechado ou parado, nada. Vai gravado com o perfil: no fim da partida
+// ou da run, na volta ao menu e, jogando, a cada TEMPO_SALVA.
+// ---------------------------------------------------------------------------
+#define TEMPO_PARADO 300.0f
+#define TEMPO_SALVA  60.0f
+static float t_sem_entrada;              // desde a ultima tecla, clique ou toque
+static float tempo_frac[N_PERFIS];       // o pedaco de segundo de cada um
+static int   tempo_fase_ant = -1;
+static bool  tempo_jogando_ant;
+
+static void tempo_entrada(void) { t_sem_entrada = 0; }
+static bool tempo_em_jogo(void)
+{
+    switch (fase) {
+    case F_ABERTURA: case F_CATALOGO: case F_TUTORIAL: case F_ONLINE:
+    case F_PERFIS: case F_PCRIA: case F_HIST: case F_ESTILO: case F_DOIS:
+        return false;
+    default:
+        return true;
+    }
+}
+// O perfil i esta jogando agora? (Na dificuldade e na escolha da bolsa o modo
+// ainda e o da partida de antes: quem esta ali e o perfil que entrou.)
+static bool tempo_conta_para(int i)
+{
+    if (i < 0 || i >= N_PERFIS || !perfis[i].nome[0] || !tempo_em_jogo()) return false;
+    if (modo == M_DOIS && fase != F_RDIFIC && fase != F_RBOLSAS) return dois_perfil[0] == i || dois_perfil[1] == i;
+    return perfil_atual == i;
+}
+static void tempo_passo(float dt)
+{
+    bool jogando = tempo_em_jogo();
+    if (t_sem_entrada < TEMPO_PARADO && dt > 0) {
+        t_sem_entrada += dt;
+        for (int i = 0; i < N_PERFIS; i++) {
+            if (!tempo_conta_para(i)) continue;
+            tempo_frac[i] += dt;
+            if (tempo_frac[i] < 1) continue;
+            uint32_t s = (uint32_t)tempo_frac[i];
+            tempo_frac[i] -= (float)s;
+            perfis[i].segundos = perfis[i].segundos > UINT32_MAX - s ? UINT32_MAX : perfis[i].segundos + s;
+            tempo_sujo = true;
+        }
+        if (tempo_sujo) tempo_por_salvar += dt;
+    }
+    bool acabou = fase != tempo_fase_ant && (fase == F_FIM || fase == F_RFIM);
+    if (tempo_sujo && (acabou || (tempo_jogando_ant && !jogando) || tempo_por_salvar >= TEMPO_SALVA)) perfis_salva();
+    tempo_fase_ant = fase;
+    tempo_jogando_ant = jogando;
+}
+// "3 h 25 min"; com menos de uma hora, "25 min"; com menos de um minuto,
+// "menos de 1 min".
+static void tempo_txt(uint32_t seg, char *s, int n)
+{
+    uint32_t min = seg / 60;
+    if (min < 1) snprintf(s, (size_t)n, "menos de 1 min");
+    else if (min < 60) snprintf(s, (size_t)n, "%u min", (unsigned)min);
+    else snprintf(s, (size_t)n, "%u h %u min", (unsigned)(min / 60), (unsigned)(min % 60));
 }

@@ -396,15 +396,17 @@ static void nova_rodada(void)
     reg_rodada_comeca();
 }
 
-// Nomes de cada modo: quem joga aqui e sempre VOCE (ou JOGADOR 1 e 2). E as
+// Nomes de cada modo: quem joga aqui e sempre VOCE; com dois na mesma mesa,
+// o nome do perfil que cada um escolheu (ou VISITANTE: desafio/dois.inc). E as
 // cores: com dois na mesma mesa, azul e rosa, para saber de quem e a vez de
 // relance; nos outros modos, quem joga aqui fica no latao. (M_UM, o
 // "COMPUTADOR": a partida contra a maquina, que so os testes jogam.)
+static const char *dois_nome(int j);     // desafio/dois.inc
 static void poe_nomes(void)
 {
     switch (modo) {
     case M_UM:     J[0].nome = "VOCÊ";      J[1].nome = "COMPUTADOR"; break;
-    case M_DOIS:   J[0].nome = "JOGADOR 1"; J[1].nome = "JOGADOR 2";  break;
+    case M_DOIS:   J[0].nome = dois_nome(0); J[1].nome = dois_nome(1); break;
     default:       J[baixo].nome = "VOCÊ";  J[outro(baixo)].nome = "OPONENTE"; break;
     }
     J[0].cor = modo == M_DOIS ? C_CELESTE : C_LATAO;

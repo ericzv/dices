@@ -1557,12 +1557,88 @@ static void mesa_em_movimento(void)
     memcpy(guarda, perfis, sizeof guarda);
     memset(perfis, 0, sizeof perfis);
     perfil_atual = -1;
-    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == -1, "sem perfil: os dois com o busto liso");
+    int dp[2] = { dois_perfil[0], dois_perfil[1] };
+    dois_perfil[0] = dois_perfil[1] = -1;
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == -1, "sem perfil: os dois com a silhueta");
+    CONFERE(!strcmp(dois_nome(0), "VISITANTE 1") && !strcmp(dois_nome(1), "VISITANTE 2"), "dois visitantes: 1 e 2");
     snprintf(perfis[1].nome, sizeof perfis[1].nome, "ANA"); perfis[1].avatar = 3;
     perfil_atual = 1;
-    CONFERE(retrato_dois(0) == RETRATO_AVATAR + 3 && retrato_dois(1) == -1, "um perfil: o JOGADOR 1 com o avatar dele");
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == -1, "o perfil em uso nao entra sozinho: so o escolhido");
+    dois_perfil[1] = 1;
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == RETRATO_AVATAR + 3, "o JOGADOR 2 escolheu a ANA: o avatar dela");
+    CONFERE(!strcmp(dois_nome(0), "VISITANTE") && !strcmp(dois_nome(1), "ANA"), "um visitante so: sem numero (%s, %s)", dois_nome(0), dois_nome(1));
     snprintf(perfis[0].nome, sizeof perfis[0].nome, "BIA"); perfis[0].avatar = 5;
-    CONFERE(retrato_dois(0) == RETRATO_AVATAR + 3 && retrato_dois(1) == RETRATO_AVATAR + 5, "dois perfis: o em uso e do JOGADOR 1, o outro do 2");
+    dois_perfil[0] = 0;
+    CONFERE(retrato_dois(0) == RETRATO_AVATAR + 5 && retrato_dois(1) == RETRATO_AVATAR + 3, "dois perfis: cada um com o seu");
+    dois_perfil[0] = 2;
+    CONFERE(retrato_dois(0) == -1 && !strcmp(dois_nome(0), "VISITANTE"), "o perfil apagado vira visitante");
+    // A tela da escolha: o JOGADOR 1, depois o 2; o mesmo perfil nao vale
+    // para os dois; a ultima escolha volta na proxima vez.
+    {
+        int fase0 = fase, modo0 = modo;
+        bool pl0 = perfis_lidos;
+        salva_apaga("dois");
+        perfis_lidos = true;
+        dois_abre();
+        CONFERE(fase == F_DOIS && dois_vez == 0 && dois_perfil[0] == 1 && dois_perfil[1] == 0 && dois_cur == 1,
+                "a primeira vez: o perfil em uso no JOGADOR 1, o outro no 2 (%d, %d, card %d)", dois_perfil[0], dois_perfil[1], dois_cur);
+        trata_tecla(KEY_LEFT);                           // BIA (0), ANA (1), visitante (2)
+        CONFERE(dois_cur == 0, "a seta anda pelos cards");
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_DOIS && dois_vez == 1 && dois_perfil[0] == 0 && dois_perfil[1] == -1 && dois_cur == 2,
+                "o JOGADOR 1 pegou a BIA: o 2, que estava nela, cai no visitante (card %d)", dois_cur);
+        trata_tecla(KEY_RIGHT);
+        CONFERE(dois_cur == 1, "a seta pula o card do JOGADOR 1 (%d)", dois_cur);
+        trata_tecla(KEY_RIGHT); trata_tecla(KEY_RIGHT);
+        CONFERE(dois_cur == 1, "e da a volta sem parar nele (%d)", dois_cur);
+        trata_tecla('1');
+        CONFERE(fase == F_DOIS && dois_perfil[1] == -1, "nem pelo numero o JOGADOR 2 pega o perfil do 1");
+        trata_esc();
+        CONFERE(fase == F_DOIS && dois_vez == 0 && dois_cur == 0, "ESC: de volta ao JOGADOR 1");
+        trata_tecla(KEY_ENTER); trata_tecla(KEY_LEFT);   // de novo a BIA; o 2 vai do visitante para a ANA
+        CONFERE(dois_vez == 1 && dois_cur == 1, "o JOGADOR 2 na ANA (%d)", dois_cur);
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_LOJA && modo == M_DOIS && !strcmp(J[0].nome, "BIA") && !strcmp(J[1].nome, "ANA")
+                && J[0].cor == C_CELESTE && J[1].cor == C_ROSA, "a partida abre com os nomes dos perfis e as cores de sempre (%s, %s)", J[0].nome, J[1].nome);
+        dois_perfil[0] = dois_perfil[1] = -1;
+        dois_abre();
+        CONFERE(dois_perfil[0] == 0 && dois_perfil[1] == 1 && dois_cur == 0, "a ultima escolha volta escolhida");
+        trata_tecla(KEY_RIGHT); trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);   // o 1 visitante
+        trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);                           // e o 2 tambem (da ANA para o visitante)
+        CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "VISITANTE 1") && !strcmp(J[1].nome, "VISITANTE 2"),
+                "os dois podem ser visitantes (%s, %s)", J[0].nome, J[1].nome);
+        // No toque (ou no clique): o card escolhe, o do JOGADOR 1 fica apagado
+        // para o 2, e o lugar do JOGADOR 1 volta a escolha dele.
+        {
+            int mx0 = mouse_x, my0 = mouse_y;
+            dois_abre(); dado_desenha();
+            dado_mouse(256 + 64, 120, 3);                // os cards: BIA (x 114), ANA (256), visitante (398)
+            CONFERE(fase == F_DOIS && dois_vez == 1 && dois_perfil[0] == 1, "o toque no card escolhe: o JOGADOR 1 e a ANA (%d)", dois_perfil[0]);
+            dado_desenha();
+            dado_mouse(256 + 64, 120, 3);
+            CONFERE(fase == F_DOIS && dois_vez == 1, "o card do JOGADOR 1 nao aceita o toque do 2");
+            dado_mouse(GFX_W / 2 - 100, 240, 3);
+            CONFERE(fase == F_DOIS && dois_vez == 0, "o toque no lugar do JOGADOR 1: ele escolhe de novo");
+            dado_desenha(); dado_mouse(256 + 64, 120, 3);
+            dado_desenha(); dado_mouse(398 + 64, 120, 3);
+            CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "ANA") && !strcmp(J[1].nome, "VISITANTE"), "pelo toque: %s e %s", J[0].nome, J[1].nome);
+            mouse_x = mx0; mouse_y = my0; armada.ativo = false;
+        }
+        memset(perfis[1].nome, 0, sizeof perfis[1].nome);                         // a ANA apagada
+        dois_perfil[0] = 0; dois_perfil[1] = 1; dois_grava();
+        dois_abre();
+        CONFERE(dois_perfil[0] == 0 && dois_perfil[1] == -1, "o perfil apagado nao volta escolhido");
+        trata_esc();
+        CONFERE(fase == F_ABERTURA && menu_cur == MN_DOIS, "ESC no JOGADOR 1: de volta ao menu");
+        memset(perfis, 0, sizeof perfis);                // sem perfil nenhum: um ENTER so
+        dois_abre();
+        CONFERE(fase == F_DOIS && dois_perfil[0] == -1 && dois_perfil[1] == -1 && dois_cur == 0, "sem perfis: os dois visitantes");
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_LOJA && modo == M_DOIS && !strcmp(J[0].nome, "VISITANTE 1"), "sem perfis: um ENTER comeca");
+        salva_apaga("dois");
+        fase = fase0; modo = modo0; perfis_lidos = pl0;
+    }
+    dois_perfil[0] = dp[0]; dois_perfil[1] = dp[1];
     memcpy(perfis, guarda, sizeof guarda);
     perfil_atual = pa;
     modo = M_DOIS; cpu = 0; fase = F_JOGA; vez = 1; ctrl_aberto = false;
@@ -5332,7 +5408,7 @@ int main(void)
         // tinha aberto, e o que a tabela nova abre mais tarde fica aberto para
         // quem ja tinha (o legado); um perfil novo comeca sem eles.
         {
-            perfil_t v[N_PERFIS];
+            perfil_9_t v[N_PERFIS];
             memset(v, 0, sizeof v);
             snprintf(v[0].nome, sizeof v[0].nome, "OITO");
             v[0].nivel = 4; v[0].runs = 2; v[0].cq_vitorias = 7;
@@ -5354,6 +5430,128 @@ int main(void)
             perfis_salva();
             perfis_lidos = false; perfis_le();
             CONFERE(!cq_aberta(CQ_BUMERANGUE) && dado_liberado(D_CARROSSEL), "PER9 lido sem converter de novo");
+            // v1.60: o tempo de jogo. O salvamento de antes ("PER9", sem ele)
+            // abre com tudo o que tinha e o tempo em zero; gravado de novo,
+            // vai em "PERA" e o tempo volta igual.
+            {
+                char *salvo0 = salvo_inteiro("perfis");
+                perfil_t perfis0[N_PERFIS];
+                int pa0 = perfil_atual;
+                memcpy(perfis0, perfis, sizeof perfis0);
+                perfil_9_t n9[N_PERFIS];
+                memset(n9, 0xA5, sizeof n9);             // (o enchimento sujo: a conversao nao pode levar ele para o tempo)
+                for (int i = 0; i < N_PERFIS; i++) {
+                    memset(n9[i].nome, 0, sizeof n9[i].nome); n9[i].avatar = n9[i].nivel = 0;
+                    memset(n9[i].venceu, 0, sizeof n9[i].venceu); n9[i].runs = n9[i].partidas = 0; n9[i].marcos = 0;
+                    memset(n9[i].chefes, 0, sizeof n9[i].chefes); n9[i].bolsa_ult = 0;
+                    memset(n9[i].bolsa_rec, 0, sizeof n9[i].bolsa_rec); n9[i].bolsas = n9[i].bolsas_vistas = 0;
+                    n9[i].conq = 0; n9[i].cq_oponentes = n9[i].cq_crupie = 0;
+                    n9[i].cq_vitorias = n9[i].cq_cheias = n9[i].cq_colados = n9[i].cq_rodadas = 0; n9[i].cq_viuva = 0;
+                    memset(n9[i].cq_encontro, 0, sizeof n9[i].cq_encontro); n9[i].cq_derrotas = 0;
+                    memset(n9[i].legado, 0, sizeof n9[i].legado); memset(n9[i].cq_reserva, 0, sizeof n9[i].cq_reserva);
+                }
+                snprintf(n9[1].nome, sizeof n9[1].nome, "NOVE");
+                n9[1].avatar = AV_SUSTO; n9[1].nivel = 7; n9[1].venceu[6] = 3; n9[1].runs = 41; n9[1].partidas = 512;
+                n9[1].marcos = 3; n9[1].chefes[7] = 5; n9[1].bolsa_ult = B_COPO; n9[1].bolsa_rec[B_COPO] = 4;
+                n9[1].bolsas = 7; n9[1].bolsas_vistas = 3; n9[1].conq = 0x8000000000000123ull;
+                n9[1].cq_oponentes = 0xABCDEF; n9[1].cq_crupie = 0x1F; n9[1].cq_vitorias = 300; n9[1].cq_cheias = 77;
+                n9[1].cq_colados = 55; n9[1].cq_rodadas = 4000; n9[1].cq_viuva = 9; n9[1].cq_encontro[5] = 6;
+                n9[1].cq_derrotas = 4; n9[1].legado[7] = 0x81; n9[1].cq_reserva[15] = 0x5A;
+                snprintf(n9[2].nome, sizeof n9[2].nome, "OUTRO"); n9[2].runs = 2;
+                static char b9[16 + 2 * sizeof n9];
+                memcpy(b9, "PER91", 5);
+                hex_de(n9, sizeof n9, b9 + 5);
+                salva_grava("perfis", b9);
+                memset(salvo_avisado, 0, sizeof salvo_avisado); t_aviso_salvo = 0;
+                perfis_lidos = false; perfis_le();
+                const perfil_t *q = &perfis[1];
+                CONFERE(perfil_atual == 1 && t_aviso_salvo <= 0 && !strcmp(q->nome, "NOVE") && q->avatar == AV_SUSTO && q->nivel == 7
+                        && q->venceu[6] == 3 && q->runs == 41 && q->partidas == 512 && q->marcos == 3 && q->chefes[7] == 5
+                        && q->bolsa_ult == B_COPO && q->bolsa_rec[B_COPO] == 4 && q->bolsas == 7 && q->bolsas_vistas == 3
+                        && q->conq == 0x8000000000000123ull && q->cq_oponentes == 0xABCDEF && q->cq_crupie == 0x1F
+                        && q->cq_vitorias == 300 && q->cq_cheias == 77 && q->cq_colados == 55 && q->cq_rodadas == 4000
+                        && q->cq_viuva == 9 && q->cq_encontro[5] == 6 && q->cq_derrotas == 4 && q->legado[7] == 0x81
+                        && q->cq_reserva[15] == 0x5A, "PER9 -> PERA: nada se perde");
+                CONFERE(perfis[0].segundos == 0 && perfis[1].segundos == 0 && perfis[2].segundos == 0 && !strcmp(perfis[2].nome, "OUTRO")
+                        && perfis[2].runs == 2 && !perfis[0].nome[0], "PER9 -> PERA: o tempo de jogo comeca em zero");
+                perfis[1].segundos = 12345;
+                perfis_salva();
+                char b[8];
+                salva_le("perfis", b, sizeof b);
+                CONFERE(!memcmp(b, "PERA1", 5), "gravado de novo: o formato novo (%.5s)", b);
+                perfil_t copia[N_PERFIS];
+                memcpy(copia, perfis, sizeof copia);
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(!memcmp(copia, perfis, sizeof copia) && perfis[1].segundos == 12345 && perfil_atual == 1, "PERA lido igual, com o tempo");
+
+                // O tempo conta so jogando, para depois de 5 minutos sem
+                // tecla nem clique, e vai gravado sem ser a cada quadro.
+                int fase0 = fase, modo0 = modo, dp0 = dois_perfil[0], dp1 = dois_perfil[1];
+                memset(tempo_frac, 0, sizeof tempo_frac);
+                modo = M_DESAFIO; fase = F_MAPA; perfil_atual = 1; perfis[1].segundos = 0; perfis[2].segundos = 0;
+                tempo_entrada(); tempo_fase_ant = fase; tempo_jogando_ant = true; tempo_sujo = false; tempo_por_salvar = 0;
+                for (int i = 0; i < 30 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos >= 29 && perfis[1].segundos <= 30 && perfis[2].segundos == 0, "30 s de run: %u s no perfil em uso", (unsigned)perfis[1].segundos);
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos == 12345, "antes de um minuto ainda nao gravou (%u)", (unsigned)perfis[1].segundos);
+                perfis[1].segundos = 0; tempo_sujo = false; tempo_por_salvar = 0; tempo_entrada();
+                for (int i = 0; i < 62 * 60; i++) tempo_passo(1 / 60.0f);
+                unsigned jogado = perfis[1].segundos;
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos >= 59 && perfis[1].segundos <= jogado, "jogando, grava a cada minuto (%u de %u)", (unsigned)perfis[1].segundos, jogado);
+                perfis[1].segundos = 0; tempo_entrada();
+                for (int i = 0; i < 20 * 1000; i++) tempo_passo(0.05f);          // 1000 s sem tocar em nada
+                CONFERE(perfis[1].segundos >= 299 && perfis[1].segundos <= 301, "sem tecla nem clique: para em 5 minutos (%u s)", (unsigned)perfis[1].segundos);
+                { key_event_t ev1 = { 0 }; ev1.key = 't'; dado_tecla(&ev1); dado_tecla(&ev1); t_aviso_tremor = 0; }   // uma tecla (o tremor, ida e volta)
+                CONFERE(t_sem_entrada == 0, "a tecla acorda o contador");
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos >= 308 && perfis[1].segundos <= 311, "de volta: mais 10 s (%u s)", (unsigned)perfis[1].segundos);
+                t_sem_entrada = TEMPO_PARADO;
+                dado_mouse(10, 10, -1);
+                CONFERE(t_sem_entrada == TEMPO_PARADO, "a escala da janela mudando nao e ninguem jogando");
+                dado_mouse(10, 10, 0);
+                CONFERE(t_sem_entrada == 0, "o mouse andando acorda o contador");
+                unsigned antes = perfis[1].segundos;
+                fase = F_ABERTURA;                                               // no menu nao conta, e a saida grava
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == antes && !tempo_sujo, "no menu o tempo nao conta, e o que faltava foi gravado");
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos == antes, "gravado na volta ao menu (%u)", (unsigned)perfis[1].segundos);
+                fase = F_PERFIS; tempo_passo(5.0f); fase = F_DOIS; tempo_passo(5.0f); fase = F_CATALOGO; tempo_passo(5.0f);
+                CONFERE(perfis[1].segundos == antes, "nem nos perfis, na escolha dos 2 jogadores ou na Colecao");
+                // Dois na mesma mesa: os dois perfis escolhidos; o visitante, ninguem.
+                modo = M_DOIS; fase = F_JOGA; dois_perfil[0] = 2; dois_perfil[1] = 1; perfil_atual = 0; tempo_entrada();
+                unsigned a1 = perfis[1].segundos, a2 = perfis[2].segundos;
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos - a1 >= 9 && perfis[2].segundos - a2 >= 9 && perfis[0].segundos == 0,
+                        "2 jogadores: conta para os dois escolhidos (+%u, +%u)", (unsigned)(perfis[1].segundos - a1), (unsigned)(perfis[2].segundos - a2));
+                dois_perfil[1] = -1; a1 = perfis[1].segundos; a2 = perfis[2].segundos;
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == a1 && perfis[2].segundos - a2 >= 9, "com um visitante: so o perfil do outro");
+                fase = F_FIM; tempo_passo(1 / 60.0f);
+                CONFERE(!tempo_sujo, "o fim da partida grava");
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[2].segundos >= a2 + 9, "e gravou mesmo (%u)", (unsigned)perfis[2].segundos);
+                modo = M_DESAFIO; fase = F_MAPA; perfil_atual = 1; tempo_entrada();
+                perfis[1].segundos = UINT32_MAX - 1;
+                for (int i = 0; i < 5 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == UINT32_MAX, "o contador nao da a volta");
+                char tx[24];
+                tempo_txt(0, tx, sizeof tx);      CONFERE(!strcmp(tx, "menos de 1 min"), "0 s: %s", tx);
+                tempo_txt(59, tx, sizeof tx);     CONFERE(!strcmp(tx, "menos de 1 min"), "59 s: %s", tx);
+                tempo_txt(60, tx, sizeof tx);     CONFERE(!strcmp(tx, "1 min"), "60 s: %s", tx);
+                tempo_txt(25 * 60 + 59, tx, sizeof tx); CONFERE(!strcmp(tx, "25 min"), "25 min: %s", tx);
+                tempo_txt(3 * 3600 + 25 * 60, tx, sizeof tx); CONFERE(!strcmp(tx, "3 h 25 min"), "3 h 25: %s", tx);
+                tempo_txt(3600, tx, sizeof tx);   CONFERE(!strcmp(tx, "1 h 0 min"), "1 h: %s", tx);
+                // De volta ao que o resto do teste espera.
+                fase = fase0; modo = modo0; dois_perfil[0] = dp0; dois_perfil[1] = dp1;
+                tempo_sujo = false; tempo_por_salvar = 0; tempo_fase_ant = fase; tempo_jogando_ant = tempo_em_jogo();
+                memset(tempo_frac, 0, sizeof tempo_frac);
+                salva_grava("perfis", salvo0 ? salvo0 : "");
+                free(salvo0);
+                memcpy(perfis, perfis0, sizeof perfis0);
+                perfil_atual = pa0; perfis_lidos = true;
+            }
             // v1.35: o Neon aberto pelo legado (o Crupie do Nivel 7, na regra de
             // antes) ja sai na loja; vencer o Barao que o abre na tabela nova nao
             // o anuncia como novo, so o resto do pedaco.

@@ -180,6 +180,11 @@ static void passeio(void)
     bs_cur = B_PRESENTE; passa(90); tela("bolsas_novas");
     // E a aba Conquistas da Colecao: abertas, fechadas, contadores e as bolsas.
     t_fase = 0; fase = F_CATALOGO; cat_sec = 3; cat_cq = 0; passa(40); tela("conquistas");
+    // E a escolha dos perfis do modo 2 jogadores: a vez do JOGADOR 2, com o
+    // perfil do 1 apagado, o visitante em silhueta e os dois lugares embaixo.
+    snprintf(perfis[1].nome, sizeof perfis[1].nome, "ANA"); perfis[1].avatar = AV_BLUE;
+    salva_apaga("dois");
+    dois_abre(); passa(20); manda_tecla(KEY_ENTER); manda_tecla(KEY_RIGHT); passa(40); tela("dois_escolha");
 }
 
 static int hex(int c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }

@@ -584,7 +584,18 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   | Moeda sorte | dado | Lance seus dados e vença uma rodada fazendo 3 pontos ou menos (vencer sem lançar, porque o oponente estourou antes, não conta) |
   | e quatro secretas | dado | - |
 
-## 2 jogadores na mesma mesa: de quem é a vez
+## 2 jogadores na mesma mesa: quem joga e de quem é a vez
+
+Antes da partida, **cada um escolhe o seu perfil**: primeiro o JOGADOR 1,
+depois o JOGADOR 2 (setas e ENTER, o clique, o toque ou o controle; ESC volta
+um passo). O mesmo perfil não vale para os dois, e o card que o JOGADOR 1
+pegou fica apagado para o 2. Quem não tem perfil entra como **Visitante** (os
+dois podem). Na mesa, cada um aparece com o **nome do perfil** e o retrato
+dele; o visitante é "VISITANTE" (dois visitantes: "VISITANTE 1" e
+"VISITANTE 2"), com uma silhueta escura no porta-retrato. A última escolha
+volta escolhida na próxima vez; sem perfil nenhum no aparelho, os dois são
+visitantes e um ENTER começa. A escolha só muda os nomes, os retratos e o
+tempo de jogo de cada perfil: a partida é a mesma.
 
 Cada um tem a sua cor: **azul** o JOGADOR 1 (embaixo) e **rosa** o JOGADOR 2
 (em cima). Na vez de alguém responder (montar a sequência, jogar, apostar,
@@ -595,13 +606,25 @@ comprar, escolher o prêmio):
   atravessa a mesa;
 - o nome dele na faixa vira uma plaquinha na cor dele;
 - o menu do meio chega para o lado dele (mais para baixo na vez do JOGADOR
-  1, mais para cima na do JOGADOR 2), a pergunta diz a quem é ("JOGADOR 2,
+  1, mais para cima na do JOGADOR 2), a pergunta diz a quem é ("MARIA,
   apostar?") e a seleção dos botões fica na cor dele.
 
 Cada faixa tem o rosto de quem joga nela, na moldura da cor do jogador: o
-JOGADOR 1 com o avatar do perfil em uso e o JOGADOR 2 com o de outro perfil
-do aparelho, se houver; quem não tem perfil aparece como um busto na cor
-dele, com o número.
+avatar do perfil que ele escolheu, ou a silhueta do visitante.
+
+## O tempo de jogo de cada perfil
+
+Cada perfil guarda **quanto tempo já jogou** ("3 h 25 min"; com menos de uma
+hora, "25 min"; com menos de um minuto, "menos de 1 min"): aparece no card
+dele na tela de perfis e na primeira linha do histórico. Conta o tempo de
+verdade com o perfil jogando, em qualquer modo: a run e as partidas dela, o
+online e, no modo 2 jogadores, para os dois perfis escolhidos. Não conta nos
+menus de fora (a abertura, a tela de perfis, a Coleção, o tutorial), nem com
+o jogo fechado, e **para de contar depois de 5 minutos sem tecla, clique,
+toque ou botão do controle** (o jogo esquecido aberto); a primeira tecla
+volta a contar. Vai gravado com o perfil no fim de cada partida ou run, na
+volta ao menu e, jogando, a cada minuto. Os perfis de antes abrem com o
+tempo em zero e tudo o mais como estava.
 
 ## 2 jogadores e online: o prêmio da rodada
 

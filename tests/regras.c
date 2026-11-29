@@ -10120,6 +10120,168 @@ int main(void)
         int duplas = 0;
         for (int i = 0; i < J[0].n_col; i++) duplas += ad_conta(&J[0].col[i], AD_DUPLA);
         CONFERE(n == 1 && duplas == 2 && o[0].i != 0, "Xerox pela Dupla Face: copia a Dupla Face (%d, %d)", n, duplas);
+        // ---- A Moldura faz agir no pouso os adesivos de pouso dos lados
+        // vizinhos (Massinha, Barro, Chiclete, Xerox, o germe do Infectado), como
+        // se o lado deles tivesse saido; e cada Remendo vizinho soma 2 ao numero
+        // do lado dela. Os outros do lance, a Dupla Face, o Carimbo, nao.
+        {
+            pouso_ad_t m[4] = { 0 };
+            int nm, menor, lado, antes, x;
+#define MOLDURA_D6(i) (J[0].col[i] = (peca_t){ .tipo = D_D6 }, ad_cola(&J[0].col[i], 4, AD_MOLDURA))
+            // A Massinha no 5: o lado mais baixo livre (o 1) ganha o Remendo.
+            for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 5 && m[0].i == 0 && m[0].lados == 1u << 1
+                    && ad_no_lado(&J[0].col[0], 1) == AD_REMENDO, "Moldura: a Massinha vizinha molda no pouso (%d)", nm);
+            d = fim();
+            CONFERE(d.total[0] == 4, "Moldura com Massinha: no fim, nada mais (%d)", d.total[0]);
+            // O lance de verdade: a mesa mostra, com o lado vizinho de onde veio.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); n_pouso = 0; joga_ad(0, 0, 4);
+            adesivos_pousou(0, 0);
+            CONFERE(n_pouso == 1 && pouso_q[0].ad == AD_MASSINHA && pouso_q[0].viz == 5 && pouso_q[0].k == 0,
+                    "Moldura com Massinha no lance: a mesa mostra (%d)", n_pouso);
+            n_pouso = 0;
+            CONFERE(fabsf(ia_futuro(0) - 0.5f) < 0.001f, "IA: a Moldura com a Massinha vizinha vale o Remendo que vem (%.2f)", (double)ia_futuro(0));
+            // O lado vizinho da Moldura de cima esta em jogo: o Remendo novo nao
+            // cai nele (mudaria o numero que o dado ja tirou). Moldura no 2,
+            // Massinha no 3: o 1 esta livre, mas o Remendo vai no 4.
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 2, AD_MOLDURA); ad_cola(&J[0].col[0], 3, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 2);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].lados == 1u << 4 && !ad_no_lado(&J[0].col[0], 1) && remenda(&J[0].col[0], 2) == 2,
+                    "Moldura com Massinha: o Remendo novo nao cai no lado vizinho dela (%d, lados %x)", nm, (unsigned)m[0].lados);
+            // Carimbada (o dado de antes tirou o Carimbo): a Massinha vizinha molda duas vezes.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            ad_cola(&J[0].col[2], 2, AD_CARIMBO);
+            limpa(); joga_ad(0, 2, 2); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 1, m, 4);
+            CONFERE(nm == 2 && ad_no_lado(&J[0].col[0], 1) == AD_REMENDO && ad_no_lado(&J[0].col[0], 2) == AD_REMENDO && m[1].viz == 5,
+                    "Moldura carimbada: a Massinha vizinha duas vezes (%d)", nm);
+            // Carimbada com dois vizinhos de pouso: cada um duas vezes (quatro germes).
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_INFECTADO); ad_cola(&J[0].col[0], 5, AD_INFECTADO);
+            limpa(); joga_ad(0, 2, 2); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 1, m, 4);
+            int germes = 0;
+            for (int i = 0; i < J[0].n_col; i++) germes += ad_conta(&J[0].col[i], AD_INFECTADO);
+            CONFERE(nm == 4 && germes == 6 && m[0].viz == 3 && m[1].viz == 3 && m[2].viz == 5 && m[3].viz == 5,
+                    "Moldura carimbada com dois Infectados: quatro germes (%d, %d)", nm, germes);
+            // O Barro no 3: suja um lado de um dado do oponente.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_BARRO);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            int sujos = 0;
+            for (int i = 0; i < J[1].n_col; i++) sujos += ad_conta(&J[1].col[i], AD_SUJEIRA);
+            CONFERE(nm == 1 && m[0].ad == AD_BARRO && m[0].q == 1 && m[0].viz == 3 && sujos == BARRO_LADOS,
+                    "Moldura: o Barro vizinho suja no pouso (%d, %d)", nm, sujos);
+            for (int i = 0; i < 8; i++) J[1].col[i] = (peca_t){ .tipo = D_D6 };
+            // O Chiclete no 5: o dado gruda, com o lado e o numero da Moldura.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_CHICLETE); ad_cola(&J[0].col[0], 3, AD_CHICLETE);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_CHICLETE && m[0].viz == 3 && J[0].col[0].chiclete && F[0].chiclete == 1
+                    && chic_valor[0] == 4 && chic_lado[0] == 4, "Moldura: o Chiclete vizinho gruda (um so, com dois) (%d)", nm);
+            // Com a Purpurina: o Chiclete que grudou e a Moldura que o fez agir contam (o outro Chiclete, nao).
+            ad_cola(&J[0].col[1], 6, AD_PURPURINA);
+            joga_ad(0, 1, 6); d = fim();
+            CONFERE(d.total[0] == 4 + 6 + PURPURINA_CADA * 3, "Moldura com dois Chicletes e Purpurina: +9 (%d)", d.total[0]);
+            J[0].col[0].chiclete = 0; F[0].chiclete = 0;
+            // O Xerox no 5: copia o adesivo do lado oposto ao dele (o 2), em outro dado.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_XEROX); ad_cola(&J[0].col[0], 2, AD_CONFETE);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            int confs = 0;
+            for (int i = 0; i < J[0].n_col; i++) confs += ad_conta(&J[0].col[i], AD_CONFETE);
+            CONFERE(nm == 1 && m[0].ad == AD_XEROX && m[0].viz == 5 && m[0].i != 0 && confs == 2,
+                    "Moldura: o Xerox vizinho copia o oposto dele (%d, %d)", nm, confs);
+            // O Infectado no 3: o germe pega no pouso, e os +3 vem no fim, uma vez so.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_INFECTADO);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            germes = 0;
+            for (int i = 0; i < J[0].n_col; i++) germes += ad_conta(&J[0].col[i], AD_INFECTADO);
+            d = fim();
+            int inf_ev = 0;
+            for (int i = 0; i < n_ev; i++) inf_ev += ev_tipo_ad(i, AD_INFECTADO);
+            CONFERE(nm == 1 && m[0].ad == AD_INFECTADO && m[0].viz == 3 && germes == 2 && !ad_no_lado(&J[0].col[0], 5)
+                    && d.total[0] == 4 + INFECTADO_PONTOS && inf_ev == 1,
+                    "Moldura: o Infectado vizinho espalha no pouso e paga +3 uma vez (%d, %d, %d)", nm, germes, d.total[0]);
+            // O Remendo vizinho: +2 no numero do lado da Moldura; os dois, +4.
+            peca_t pm = { .tipo = D_D6 };
+            ad_cola(&pm, 3, AD_MOLDURA); ad_cola(&pm, 2, AD_REMENDO);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 5 && lado == 3 && !antes, "Moldura com um Remendo vizinho: o 3 vale 5 (%d, lado %d)", x, lado);
+            ad_cola(&pm, 4, AD_REMENDO);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 7 && lado == 3 && remenda(&pm, 3) == 7 && remenda(&pm, 2) == 4 && remenda(&pm, 5) == 5,
+                    "Moldura com dois Remendos vizinhos: o 3 vale 7 (%d, lado %d)", x, lado);
+            // Na ponta do dado, um vizinho so: o 1 (so o 2) e o 6 (so o 5).
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 1, AD_MOLDURA); ad_cola(&pm, 2, AD_REMENDO); ad_cola(&pm, 6, AD_REMENDO);
+            CONFERE(remenda(&pm, 1) == 3, "Moldura no 1: so o Remendo do 2 (%d)", remenda(&pm, 1));
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 6, AD_MOLDURA); ad_cola(&pm, 5, AD_REMENDO); ad_cola(&pm, 1, AD_REMENDO);
+            CONFERE(remenda(&pm, 6) == 8, "Moldura no 6: so o Remendo do 5 (%d)", remenda(&pm, 6));
+            pm = (peca_t){ .tipo = D_LASTRO };              // o Lastro vai de 4 a 12: o 4 so tem o 5 de vizinho
+            ad_cola(&pm, 4, AD_MOLDURA); ad_cola(&pm, 3, AD_REMENDO); ad_cola(&pm, 5, AD_REMENDO);
+            CONFERE(remenda(&pm, 4) == 6, "Moldura no 4 do Lastro: so o Remendo do 5 (%d)", remenda(&pm, 4));
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA); ad_cola(&J[0].col[0], 2, AD_MASSINHA); ad_cola(&J[0].col[0], 6, AD_BARRO);
+            limpa(); joga_ad(0, 0, 1);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 2 && ad_no_lado(&J[0].col[0], 3) == AD_REMENDO,
+                    "Moldura no 1: so o vizinho de cima age (o 6 nao e vizinho) (%d)", nm);
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 6, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_MASSINHA); ad_cola(&J[0].col[0], 1, AD_BARRO);
+            limpa(); joga_ad(0, 0, 6);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 5 && ad_no_lado(&J[0].col[0], 2) == AD_REMENDO,
+                    "Moldura no 6: so o vizinho de baixo age (%d)", nm);
+            // O Remendo vizinho conta para a Purpurina, e a Moldura que o fez agir tambem.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_REMENDO);
+            ad_cola(&J[0].col[1], 6, AD_PURPURINA);
+            limpa(); joga_ad(0, 0, 6); F[0].lado[0] = 4;     // o 4 da Moldura, valendo 6 com o Remendo
+            joga_ad(0, 1, 6); d = fim();
+            CONFERE(d.total[0] == 6 + 6 + PURPURINA_CADA * 3, "Moldura com Remendo e Purpurina: +9 (%d)", d.total[0]);
+            // Os outros que mexem no numero continuam de fora: o Avesso e a Nota
+            // Dez vizinhos nao viram o dado.
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 3, AD_MOLDURA); ad_cola(&pm, 2, AD_AVESSO); ad_cola(&pm, 4, AD_NOTA_DEZ);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 3 && lado == 3 && !antes, "Moldura com Avesso e Nota Dez vizinhos: o 3 fica 3 (%d, lado %d)", x, lado);
+            // Reflexivo, Post-it, Papel Bomba, Bussola, Transparente, Corretivo,
+            // Papel Carbono, Chumbo: nada no pouso nem no fim; a Dupla Face, o
+            // Carimbo, o Holografico, a Purpurina e outra Moldura tambem nao.
+            static const uint8_t FORA[][2] = {
+                { AD_REFLEXIVO, AD_POSTIT }, { AD_BOMBA, AD_BUSSOLA }, { AD_TRANSPARENTE, AD_CORRETIVO },
+                { AD_CARBONO, AD_CHUMBO }, { AD_DUPLA, AD_CARIMBO }, { AD_HOLOGRAFICO, AD_PURPURINA }, { AD_MOLDURA, AD_PATINHO } };
+            for (unsigned c = 0; c < sizeof FORA / sizeof FORA[0]; c++) {
+                for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+                MOLDURA_D6(1); ad_cola(&J[0].col[1], 3, FORA[c][0]); ad_cola(&J[0].col[1], 5, FORA[c][1]);
+                limpa(); joga_ad(0, 0, 2); joga_ad(0, 1, 4); joga_ad(0, 2, 5);
+                nm = adesivos_no_pouso(0, 1, m, 4);
+                d = fim();
+                int esperado = 2 + 4 + 5 + (FORA[c][1] == AD_PATINHO ? PATINHO_PONTOS : 0);   // (o Patinho de fora paga os +2 dele)
+                CONFERE(nm == 0 && remenda(&J[0].col[1], 4) == 4 && d.total[0] == esperado && d.est[0][1] == V_VALIDO && d.est[0][2] == V_VALIDO,
+                        "Moldura: %s e %s vizinhos nao agem (%d, total %d)", ADESIVO[FORA[c][0]].nome, ADESIVO[FORA[c][1]].nome, nm, d.total[0]);
+            }
+            // A Moldura embaixo da Dupla Face nao faz agir os vizinhos dela.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 1, AD_DUPLA); ad_cola(&J[0].col[0], 6, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 1);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 0 && ad_quantos(&J[0].col[0]) == 3, "Dupla Face sobre Moldura: os vizinhos dela nao agem (%d)", nm);
+#undef MOLDURA_D6
+            for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            limpa();
+        }
         // O Mosaico: +1 por adesivo nos seus dados lancados, ele incluido.
         for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[0], 1, AD_LOBO); ad_cola(&J[0].col[0], 2, AD_LOBO);

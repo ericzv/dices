@@ -1489,10 +1489,10 @@ static void lj_cola_lados(void)
             if (q < 1) pulo = -sinf(q * 3.1416f) * 4;
         }
         if (cur && !lj_vira) ui_selecao(x - 22, y - 22, 44, 44, ADESIVO[a].luz);
-        int mostra = lado + (ja == AD_REMENDO ? 2 : 0);
+        int mostra = ja ? remenda(pc, lado) : lado;      // (o Remendo, e o vizinho da Moldura)
         if (colando && t_lj_cola >= bate) {
             ja = a;
-            mostra = lado + (a == AD_REMENDO ? 2 : 0);
+            mostra = remenda(pc, lado);
             if (ad_estilo == ADE_NOVO) cn_assenta(t_lj_cola - bate);   // aperta, o ar sai e o brilho passa
             else ad_face_aceso = t_lj_cola < LJ_COLA_BATE + 0.5f && (int)(t_lj_cola * 14) % 2 == 0;
         }

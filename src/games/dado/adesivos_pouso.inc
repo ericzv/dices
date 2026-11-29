@@ -30,8 +30,9 @@ static uint32_t pega_semente(int j, int k)
     return h;
 }
 // O lado l do dado i de q esta em jogo na mesa nesta rodada: virado para
-// cima num dado que ja caiu, ou embaixo da Dupla Face de cima. O que ja caiu
-// nao muda de cara: ai nada pega agora.
+// cima num dado que ja caiu, embaixo da Dupla Face de cima, ou vizinho da
+// Moldura de cima (um Remendo ali mudaria o numero que o dado ja tirou). O
+// que ja caiu nao muda de cara: ai nada pega agora.
 static bool lado_em_jogo(int q, int i, int l)
 {
     const peca_t *p = &J[q].col[i];
@@ -39,6 +40,7 @@ static bool lado_em_jogo(int q, int i, int l)
         if (F[q].idx[k] != i) continue;
         int c = F[q].lado[k];
         if (l == c || (ad_no_lado(p, c) == AD_DUPLA && l == ad_oposto(p->tipo, c))) return true;
+        if (ad_no_lado(p, c) == AD_MOLDURA && (l == c - 1 || l == c + 1)) return true;
     }
     return false;
 }
@@ -70,10 +72,12 @@ static bool bolsa_impermeavel(int q, int i)
 }
 // O que um adesivo fez assim que o dado caiu, para a mesa mostrar: o de j no
 // dado k (ad), na bolsa de q, no dado i de la, nos lados (bit l: o lado l);
-// n: quantos lados pegaram; capa: a bolha do Impermeavel segurou (o Barro).
-typedef struct { int8_t j, k, q, i; uint8_t ad, capa, n; uint32_t lados; } pouso_ad_t;
-// Os adesivos que agem no pouso do dado (o do lado de cima, ou o de baixo
-// pela Dupla Face), valendo ou nao - e por isso mesmo se alguem correr:
+// n: quantos lados pegaram; capa: a bolha do Impermeavel segurou (o Barro);
+// viz: o lado do adesivo, quando e o vizinho da Moldura de cima (0: nao e).
+typedef struct { int8_t j, k, q, i; uint8_t ad, capa, n; uint32_t lados; uint8_t viz; } pouso_ad_t;
+// Os adesivos que agem no pouso do dado (o do lado de cima, o de baixo pela
+// Dupla Face, ou os dos lados vizinhos pela Moldura - cada um como se o lado
+// dele tivesse saido), valendo ou nao - e por isso mesmo se alguem correr:
 // o Xerox (o adesivo do lado oposto ao dele e copiado num lado livre de um
 // dado sorteado da sua bolsa - de preferencia outro dado; carimbado, duas
 // vezes),
@@ -85,15 +89,12 @@ typedef struct { int8_t j, k, q, i; uint8_t ad, capa, n; uint32_t lados; } pouso
 // numero - um so por rodada, uma vez mesmo carimbado, e o que ja veio grudado
 // nao gruda de novo). O sorteio vem da mesa (o online tira o mesmo). Devolve
 // quantas vezes agiram (ate max), e como, em o.
-static int adesivos_no_pouso(int j, int k, pouso_ad_t *o, int max)
+// Um deles (a, no lado lado_a do dado k de j) agindo; via: 0, o de cima (ou o
+// da Dupla Face); 1 e 2, o vizinho de baixo e o de cima da Moldura (cada um
+// com o seu sorteio).
+static int pouso_age(int j, int k, int a, int lado_a, int via, pouso_ad_t *o, int max)
 {
-    if (k < 0 || k >= F[j].lancados || k >= N_FILA) return 0;
-    int a = ad_fila(j, k), r = outro(j), lado_a = F[j].lado[k];   // lado_a: de onde o adesivo age
-    if (a == AD_DUPLA) {                         // o de baixo, pela Dupla Face, como se estivesse para cima
-        a = ad_oposto_fila(j, k);
-        const peca_t *pd = peca_fila(j, k);
-        if (pd) lado_a = ad_oposto(pd->tipo, lado_a);
-    }
+    int r = outro(j);
     if (a == AD_CHICLETE) {
         int i = F[j].idx[k];
         if (max < 1 || !peca_fila(j, k) || F[j].chiclete || (k == 0 && F[j].grudado)) return 0;
@@ -111,7 +112,7 @@ static int adesivos_no_pouso(int j, int k, pouso_ad_t *o, int max)
         if (!b || b == AD_XEROX) return 0;
         int vezes = 1 + ((k > 0 && ad_fila_tem(j, k - 1, AD_CARIMBO)) || F[j].tipo[k] == D_TELA), n = 0;
         for (int g = 0; g < vezes && n < max; g++) {
-            uint32_t h = pega_semente(j, k) ^ (0x5A17C3E9u * (uint32_t)(g + 1));
+            uint32_t h = pega_semente(j, k) ^ (0x5A17C3E9u * (uint32_t)(g + 1 + 2 * via));
             int i = pega_dado(j, h);
             if (i < 0 || i == F[j].idx[k]) i = pega_dado(j, h * 2654435761u);   // de preferencia, outro dado
             if (i < 0 || i >= J[j].n_col) break;
@@ -127,7 +128,7 @@ static int adesivos_no_pouso(int j, int k, pouso_ad_t *o, int max)
     if (a != AD_INFECTADO && a != AD_BARRO && a != AD_MASSINHA) return 0;
     int vezes = 1 + ((k > 0 && ad_fila_tem(j, k - 1, AD_CARIMBO)) || F[j].tipo[k] == D_TELA), n = 0;
     for (int g = 0; g < vezes && n < max; g++) {
-        uint32_t h = pega_semente(j, k) ^ (0x1F3C7E5Du * (uint32_t)(g + 1));
+        uint32_t h = pega_semente(j, k) ^ (0x1F3C7E5Du * (uint32_t)(g + 1 + 2 * via));
         pouso_ad_t p = { (int8_t)j, (int8_t)k, (int8_t)(a == AD_BARRO ? r : j), -1, (uint8_t)a, 0, 0, 0 };
         uint8_t lados[AD_LADOS];
         int i = a == AD_MASSINHA ? F[j].idx[k] : pega_dado(p.q, h);
@@ -157,4 +158,32 @@ static int adesivos_no_pouso(int j, int k, pouso_ad_t *o, int max)
     }
     return n;
 }
-
+// Os que a Moldura faz agir no pouso, dos lados vizinhos.
+static bool ad_age_no_pouso(int a)
+{
+    return a == AD_CHICLETE || a == AD_XEROX || a == AD_INFECTADO || a == AD_BARRO || a == AD_MASSINHA;
+}
+static int adesivos_no_pouso(int j, int k, pouso_ad_t *o, int max)
+{
+    if (k < 0 || k >= F[j].lancados || k >= N_FILA) return 0;
+    int a = ad_fila(j, k), lado_a = F[j].lado[k];   // lado_a: de onde o adesivo age
+    const peca_t *pd = peca_fila(j, k);
+    if (a == AD_MOLDURA && pd) {                 // os dos lados vizinhos, pela Moldura: o de baixo e depois o de cima
+        int n = 0;
+        for (int q = 0; q < 2; q++) {
+            int l = lado_a + (q ? 1 : -1);
+            if (l < ad_lado_min(pd->tipo) || l > ad_lado_max(pd->tipo)) continue;
+            int b = ad_no_lado(pd, l);
+            if (!ad_age_no_pouso(b)) continue;
+            int m = pouso_age(j, k, b, l, 1 + q, o + n, max - n);
+            for (int g = 0; g < m; g++) o[n + g].viz = (uint8_t)l;
+            n += m;
+        }
+        return n;
+    }
+    if (a == AD_DUPLA) {                         // o de baixo, pela Dupla Face, como se estivesse para cima
+        a = ad_oposto_fila(j, k);
+        if (pd) lado_a = ad_oposto(pd->tipo, lado_a);
+    }
+    return pouso_age(j, k, a, lado_a, 0, o, max);
+}

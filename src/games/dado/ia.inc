@@ -687,6 +687,12 @@ static float ia_futuro(int j)
         case AD_BIS:        b += 2.0f; break;                // um dado a mais na proxima fila
         case AD_MASSINHA:   b += 0.5f; break;                // um Remendo para sempre
         case AD_XEROX:      b += 0.5f; break;                // uma copia de adesivo para sempre
+        case AD_MOLDURA:                                     // a Massinha e o Xerox dos lados vizinhos agem tambem
+            for (int l = f->lado[k] - 1; l <= f->lado[k] + 1; l += 2) {
+                int viz = l >= ad_lado_min(pc->tipo) && l <= ad_lado_max(pc->tipo) ? ad_no_lado(pc, l) : AD_NADA;
+                if (viz == AD_MASSINHA || viz == AD_XEROX) b += 0.5f;
+            }
+            break;
         default: break;
         }
         // A Dinamite que nao saiu: o pavio cresce (+2).

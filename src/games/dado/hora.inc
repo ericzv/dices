@@ -379,15 +379,17 @@ static void treme(float px, float dur)
 }
 
 // O dado no ar acabou de deitar: no lado do Chumbo, um baque surdo e a mesa
-// treme um pouco; no do Remendo, os pontos da agulha (uma vez por pouso).
+// treme um pouco; no do Remendo (e no da Moldura com Remendo vizinho), os
+// pontos da agulha (uma vez por pouso).
 static void ad_pousou(void)
 {
     voo_t *v = &voo[0];
     if (!n_voo || !v->parado || v->chumbou || v->fantasma) return;
     v->chumbou = true;
-    int a = ad_no_lado(peca_fila(v->dono, v->slot), v->lado);
+    const peca_t *p = peca_fila(v->dono, v->slot);
+    int a = ad_no_lado(p, v->lado);
     if (a == AD_CHUMBO) { som_toca(som_adesivo(a)); treme(3, 0.22f); }
-    else if (a == AD_REMENDO) som_toca(som_adesivo(a));
+    else if (a == AD_REMENDO || (a == AD_MOLDURA && remenda(p, v->lado) != v->lado)) som_toca(som_adesivo(AD_REMENDO));
 }
 
 static void crescendo(int j, int nivel)

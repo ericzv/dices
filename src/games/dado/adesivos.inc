@@ -124,7 +124,7 @@ static const adesivo_t ADESIVO[AD_N] = {
     [AD_RATOEIRA]     = { "Ratoeira", "tirando este lado: anulado, +2;", "por ataque, o maior dele cai", 4, 8,
                           RGB(120, 78, 50), RGB(156, 106, 64), RGB(204, 194, 172),
                           { ".......", "....##.", "..####.", ".##.###", "#######", ".......", "#######" } },
-    [AD_FIGURINHA]    = { "Figurinha", "tirando este lado, se válido: +1 por", "figurinha juntada nesta partida", 5, 9,
+    [AD_FIGURINHA]    = { "Figurinha", "tirando este lado, se válido: +1 por", "figurinha, e junta mais 1: +1, +2, +3...", 5, 9,
                           RGB(130, 204, 112), RGB(252, 248, 236), RGB(56, 86, 150),
                           { ".#####.", "#.....#", "#..#..#", "#.###.#", "#.###.#", "#.....#", ".#####." } },
     [AD_PATINHO]      = { "Patinho Feio", "se válido: tirando este lado, -2;", "tirando outro lado, +2", 5, 4,
@@ -206,7 +206,7 @@ static const adesivo_t ADESIVO[AD_N] = {
     [AD_BUSSOLA]      = { "Bússola", "tirando este lado: se o próximo dado", "cair sem adesivo, rola mais uma vez", 4, 4,
                           RGB(226, 186, 70), RGB(246, 222, 132), RGB(118, 30, 38),
                           { "...#...", "..#.#..", ".#...#.", "##.#.##", ".#...#.", "..#.#..", "...#..." } },
-    [AD_MOLDURA]      = { "Moldura", "tirando este lado: os adesivos dos", "lados vizinhos também agem", 6, 5,
+    [AD_MOLDURA]      = { "Moldura", "tirando este lado: os adesivos dos", "lados vizinhos agem (Remendo: +2)", 6, 5,
                           RGB(190, 156, 86), RGB(246, 222, 132), RGB(120, 78, 50),
                           { "#######", "#.....#", "#.###.#", "#.#.#.#", "#.###.#", "#.....#", "#######" } },
     [AD_ALBUM]        = { "Álbum Completo", "tirando este lado, se válido: x2", "com adesivo em todos os lados", 6, 6,
@@ -263,8 +263,22 @@ static int ad_no_lado(const peca_t *p, int lado)
     return a < AD_N && !ad_aposentado(a) ? a : AD_NADA;
 }
 // O numero que o lado tira: o Remendo soma 2, e e esse o numero que conta,
-// na sequencia e nos poderes do dado (o Trevo com Remendo no 2 tira 4).
-static int remenda(const peca_t *p, int lado) { return ad_no_lado(p, lado) == AD_REMENDO ? lado + 2 : lado; }
+// na sequencia e nos poderes do dado (o Trevo com Remendo no 2 tira 4). No
+// lado da Moldura, cada Remendo dos lados vizinhos (o numero de baixo e o de
+// cima) soma os 2 dele: com os dois, 4 a mais.
+static int ad_lado_min(int t);
+static int ad_lado_max(int t);
+static int remenda(const peca_t *p, int lado)
+{
+    int a = ad_no_lado(p, lado), v = lado;
+    if (a == AD_REMENDO) return lado + 2;
+    if (a != AD_MOLDURA) return lado;
+    for (int q = 0; q < 2; q++) {
+        int l = lado + (q ? 1 : -1);
+        if (l >= ad_lado_min(p->tipo) && l <= ad_lado_max(p->tipo) && ad_no_lado(p, l) == AD_REMENDO) v += 2;
+    }
+    return v;
+}
 static void ad_cola(peca_t *p, int lado, int a)
 {
     if (lado >= 1 && lado <= AD_LADOS) p->ad[lado - 1] = (uint8_t)a;
@@ -477,7 +491,7 @@ static const char *const AD_TEXTO[AD_N] = {
     [AD_PURPURINA]    = "Tirando este lado, se o dado terminar válido: +3 pontos por adesivo seu que agiu na rodada.",
     [AD_VELCRO]       = "Tirando este lado, o dado volta para a sua mão na rodada seguinte.",
     [AD_RATOEIRA]     = "Tirando este lado, se o dado terminar anulado: +2 pontos.",
-    [AD_FIGURINHA]    = "Tirando este lado, se o dado terminar válido: +1 por figurinha juntada nesta partida. Cada dado com Figurinha começa com 1 e junta mais 1 a cada vez que ela paga.",
+    [AD_FIGURINHA]    = "Tirando este lado, se o dado terminar válido: +1 por figurinha juntada nesta partida. O dado começa com 1 figurinha e junta mais 1 a cada vez que paga: +1, +2, +3...",
     [AD_PATINHO]      = "Se o dado terminar válido: neste lado, -2 pontos; em qualquer outro, +2.",
     [AD_ETIQUETA]     = "Tirando este lado, se o dado terminar válido: +1 por Etiqueta colada nos dados da sua bolsa (ela também conta). Não cresce na partida: só com mais Etiquetas.",
     [AD_BILHETE]      = "Tirando este lado, se o dado terminar válido: os bônus dos seus dados válidos valem em dobro.",
@@ -498,7 +512,7 @@ static const char *const AD_TEXTO[AD_N] = {
     [AD_CORRENTE]     = "Tirando este lado, se válido: +3, e mais +3 por adesivo seu que agiu antes dela.",
     [AD_DINAMITE]     = "Cada lance que não cai aqui põe +2 no pavio. Tirando este lado, se terminar válido: paga o pavio.",
     [AD_BUSSOLA]      = "Tirando este lado, o próximo dado sem adesivo rola de novo: fica o 2º se cair em adesivo ou for maior.",
-    [AD_MOLDURA]      = "Tirando este lado, os adesivos dos lados vizinhos (o número de baixo e o de cima) também agem.",
+    [AD_MOLDURA]      = "Tirando este lado, os adesivos dos lados vizinhos (o número de baixo e o de cima) também agem. Remendo vizinho: +2 neste lado.",
     [AD_XEROX]        = "Tirando este lado, o adesivo do lado oposto ganha uma cópia, para sempre, em outro dado seu.",
     [AD_COLEIRA]      = "Tirando este lado: se o oponente roubar ou anular este dado, ele perde 4 no placar.",
     [AD_TIQUETE]      = "Tirando este lado, se a sua sequência tiver 4 dados válidos: +5.",
@@ -527,7 +541,7 @@ static const char *const AD_DETALHE[AD_N] = {
     [AD_PURPURINA]    = "Ela junto. Os que agem no pouso também contam.",
     [AD_VELCRO]       = "Válido ou anulado. Ele entra como um dos dados da compra, em vez de ir para fora.",
     [AD_RATOEIRA]     = "Vale até anulado pela sequência. Se foi o oponente que o anulou com um poder, a ratoeira fecha: o maior dado válido dele é anulado.",
-    [AD_FIGURINHA]    = "Duas no mesmo dado contam como uma. Na partida seguinte, cada dado volta a 1.",
+    [AD_FIGURINHA]    = "As figurinhas de todos os seus dados com Figurinha somam: qualquer um deles paga o total. Duas Figurinhas no mesmo dado contam como uma. Na partida seguinte, cada dado volta a 1 figurinha.",
     [AD_ETIQUETA]     = "Com uma na bolsa, todo pacote de adesivos traz também uma Etiqueta.",
     [AD_BILHETE]      = "Os pontos de bônus dos poderes e dos adesivos, não o número que os dados tiraram.",
     [AD_NOTA_DEZ]     = "No d6, o 6; no d20, o 20 (com o Remendo lá, 2 a mais). Vira uma vez só: o adesivo do lado mais alto age no fim da rodada, mas não faz virar de novo.",
@@ -546,7 +560,7 @@ static const char *const AD_DETALHE[AD_N] = {
     [AD_CORRENTE]     = "Cada adesivo é um elo: com 3 agindo antes dela, +12. Ponha no fim da fila: no 4º dado, conta tudo o que agiu nos três de antes. O que o Carimbo e a Dupla Face fizeram agir de novo também conta. Copiada, paga o que ela pagou.",
     [AD_DINAMITE]     = "O pavio vale a partida (até +30) e é um por dado. Tirando este lado e anulado, o pavio apaga sem pagar. No d2 explode quase sempre, com pouco; no d20, raramente, com muito.",
     [AD_BUSSOLA]      = "Qualquer adesivo serve, mesmo com número menor. Se o 2º lance cair sem adesivo e for menor, fica o 1º. Só age se o próximo dado tiver adesivo em algum lado. O lance que não fica cai ao lado. A Casca de Banana do oponente vence a Bússola.",
-    [AD_MOLDURA]      = "No d6, o 4 faz agir o 3 e o 5. Os que mexem no lance (Chumbo, Avesso, Remendo, Post-it...), o Patinho Feio e outra Moldura, não.",
+    [AD_MOLDURA]      = "Massinha, Barro, Chiclete, Xerox e o contágio do Infectado agem assim que o dado cai. Dois Remendos vizinhos: +4. Não agem: Chumbo, Reflexivo, Avesso, Transparente, Corretivo, Post-it, Nota Dez, Papel Bomba, Papel Carbono, Bússola, Patinho Feio, Dupla Face, Holográfico, Purpurina, Carimbo, outra Moldura.",
     [AD_XEROX]        = "Copia assim que o dado cai, válido ou anulado. Copia o que houver lá, até a Sujeira do oponente. Sem adesivo do outro lado, ou sem lado livre na bolsa, nada. Não copia outro Xerox.",
     [AD_COLEIRA]      = "Vale contra os ataques do oponente (Caridoso, Gatuno, Laser, Carrasco, Mira...): o ataque acontece, e quem fez perde 4 no placar. Cair pela sequência não conta.",
     [AD_TIQUETE]      = "Conta todos os seus dados válidos no fim da rodada, este incluído. Com o Bis (5 dados), bastam 4 valendo.",

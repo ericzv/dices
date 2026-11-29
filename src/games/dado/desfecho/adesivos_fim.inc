@@ -373,6 +373,9 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
     // nao gruda duas); o que nao grudou (outro ja tinha grudado), nao.
     if (a == AD_CHICLETE) {
         if (F[j].chiclete != k + 1 || (age_modo & EVM_CARIMBO)) return false;
+        // Dois Chicletes vizinhos da Moldura: so o primeiro (o de baixo) grudou.
+        if ((age_modo & EVM_MOLDURA) && age_lado > F[j].lado[k]
+            && ad_no_lado(peca_fila(j, k), F[j].lado[k] - 1) == AD_CHICLETE) return false;
         if (primeira) (*agiram)++;
         return true;
     }
@@ -393,7 +396,11 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
 }
 // A Moldura no lado de cima do dado k de j: os adesivos dos lados de numero
 // vizinho (o de baixo e o de cima) tambem agem - menos os do lance, o Patinho
-// Feio, a Dupla Face e outra Moldura (nada emoldura de novo).
+// Feio, a Dupla Face e outra Moldura (nada emoldura de novo). Dos do lance, so
+// o Remendo vizinho age (os +2 dele ja entraram no numero, no pouso: remenda);
+// aqui ele so conta, como o de cima. Os que agem no pouso (o Barro, a
+// Massinha, o Chiclete, o Xerox e o germe do Infectado) ja agiram la, tambem
+// pela Moldura (adesivos_no_pouso).
 static void moldura_fila(int j, int k, int *viz)
 {
     viz[0] = viz[1] = AD_NADA;
@@ -404,7 +411,7 @@ static void moldura_fila(int j, int k, int *viz)
         if (l < ad_lado_min(p->tipo) || l > ad_lado_max(p->tipo)) continue;
         int b = ad_no_lado(p, l);
         if (b == AD_MOLDURA || b == AD_DUPLA || b == AD_PATINHO || b == AD_HOLOGRAFICO || b == AD_PURPURINA
-            || b == AD_CARIMBO || ad_do_pouso(b)) continue;
+            || b == AD_CARIMBO || (ad_do_pouso(b) && b != AD_REMENDO)) continue;
         viz[q] = b;
     }
 }
@@ -473,7 +480,7 @@ static void adesivos_de(desfecho_t *d, int j, bool gera)
                 age_modo = (q == 1 ? EVM_DUPLA : q >= 2 ? EVM_MOLDURA : 0) | (c ? EVM_CARIMBO : 0);
                 age_vez = q * 2 + c;
                 bool agiu = age_um(d, j, k, x, gera, c == 0, fonte, qual, &n_fonte, &agiram);
-                duplo |= agiu && q;
+                duplo |= (agiu || (q >= 2 && x == AD_REMENDO)) && q;   // (o Remendo vizinho da Moldura agiu no pouso)
                 carimbou |= agiu && c;
             }
         }

@@ -70,10 +70,11 @@ static int dica_vale(const dica_t *d, int a)
     return ad_vale_agora(a, &d->pc, NULL, NULL, 0);
 }
 
-// Os adesivos de um dado com a peca: os lados que tem adesivo. Com ate dois,
-// cada um vem com a regra; com mais, uma linha so por adesivo.
+// Os adesivos de um dado com a peca: os lados que tem adesivo, cada um com a
+// etiqueta de quando age. Com ate dois, cada um vem com a regra tambem.
 #define DICA_AD_LIN 16                   // a linha do nome do adesivo
 #define DICA_AD_W   (260 - 16 - 16)      // a largura da regra, ao lado do simbolo
+#define DICA_AD_TXT 6                    // as linhas da regra (com ate dois adesivos)
 static int dica_adesivos(const dica_t *d, int *lados)
 {
     if (d->tipo != DICA_DADO || !d->com_peca) return 0;
@@ -81,15 +82,63 @@ static int dica_adesivos(const dica_t *d, int *lados)
     for (int l = 1; l <= AD_LADOS; l++) if (ad_no_lado(&d->pc, l)) lados[n++] = l;
     return n;
 }
-static int dica_ad_altura(const dica_t *d)
+// A etiqueta de quando cada adesivo age cabe na dica? Com muitos (o Infectado
+// espalhado num d20) ela passaria da tela: a lista curta sai sem ela. E se nem
+// assim couber (19 ou 20 num d20), a lista mostra os que cabem e termina em
+// "e mais N adesivos" (dica_ad_max). dica_rect decide; desenha_dica segue.
+static bool dica_quando_cabe = true;
+static int dica_ad_max = AD_LADOS;
+// Com ate dois adesivos, a regra de cada um vem embaixo dele: na fina (ate
+// DICA_AD_TXT linhas); se a dica passaria da tela (a letra maior, o "Poder
+// desativado"), na miuda fixa, inteira; e, se nem assim, sem a regra.
+enum { DR_FINA, DR_MIUDA, DR_SEM };
+static int dica_regra = DR_FINA;
+static int dica_regra_altura(const char *t)
+{
+    if (dica_regra == DR_SEM) return 0;
+    if (dica_regra == DR_MIUDA) return quebra_linhas_em(0, 0, DICA_AD_W, 99, t, 0, GFX_MIUDO_FIXO, 10) * 10 + 2;
+    return quebra_linhas(0, 0, DICA_AD_W, DICA_AD_TXT, t, 0) * LINHA_FINA + 2;
+}
+static int dica_ad_altura(const dica_t *d, bool quando)
 {
     int lados[AD_LADOS], n = dica_adesivos(d, lados), h = 0;
     if (!n) return 0;
     quebra_so_conta = true;
     for (int i = 0; i < n; i++)
-        h += DICA_AD_LIN + (n <= 2 ? quebra_linhas(0, 0, DICA_AD_W, 3, AD_TEXTO[ad_no_lado(&d->pc, lados[i])], 0) * LINHA_FINA + 2 : 0);
+        h += DICA_AD_LIN + (quando ? ad_quando_h(ad_no_lado(&d->pc, lados[i])) : 0)
+           + (n <= 2 ? dica_regra_altura(AD_TEXTO[ad_no_lado(&d->pc, lados[i])]) : 0);
     quebra_so_conta = false;
     return h + 8;                                        // e o filete que separa do dado
+}
+
+// A etiqueta de quando age mais larga da dica, com o recuo dela (0: nenhuma).
+// Com a letra maior a etiqueta passa dos 260 da caixa: a caixa cresce.
+static int dica_quando_w(const dica_t *d)
+{
+    if (d->tipo == DICA_ADESIVO) return ad_quando_w(d->id);
+    int lados[AD_LADOS], n = dica_adesivos(d, lados), w = 0;
+    for (int i = 0; i < n; i++) {
+        int q = ad_quando_w(ad_no_lado(&d->pc, lados[i]));
+        if (q && 18 + q > w) w = 18 + q;
+    }
+    return w;
+}
+
+// O dado da mao com o poder desligado agora: o motivo (NULL: nao e o caso).
+// A dica diz "Poder desativado" e, embaixo, por que.
+static const char *dica_desligado(const dica_t *d)
+{
+    if (d->tipo != DICA_DADO || !d->mao || d->id >= D_N) return NULL;
+    return poder_desligado(d->mao - 1, d->id);
+}
+static int dica_desl_altura(const dica_t *d, int larg)
+{
+    const char *m = dica_desligado(d);
+    if (!m) return 0;
+    quebra_so_conta = true;
+    int l = quebra_linhas(0, 0, larg - 16, 2, m, 0);
+    quebra_so_conta = false;
+    return 5 + TXT_H + l * LINHA_FINA + 2;
 }
 
 // A caixa da dica sob o mouse, se houver. Devolve o retangulo em r.
@@ -106,10 +155,24 @@ static bool dica_rect(int *r, const dica_t **qual)
     uint16_t cor;
     dica_textos_de(d, &nome, &cor, &desc);
     int larg = 260;
+    if (dica_quando_w(d) + 16 > larg) larg = dica_quando_w(d) + 16;   // a etiqueta de quando o adesivo age cabe inteira
     quebra_so_conta = true;                              // so conta as linhas
     int linhas = quebra_linhas(0, 0, larg - 16, 7, desc, 0);
     quebra_so_conta = false;
-    int w = larg, h = 10 + (TXT_H + 2) + linhas * LINHA_FINA + 6 + dica_ad_altura(d);
+    int w = larg, h = 10 + (TXT_H + 2) + linhas * LINHA_FINA + 6 + dica_desl_altura(d, larg)
+                    + (d->tipo == DICA_ADESIVO ? ad_quando_h(d->id) : 0);   // o adesivo: a etiqueta de quando ele age
+    int lados_d[AD_LADOS], na = dica_adesivos(d, lados_d);
+    for (dica_regra = DR_FINA; dica_regra < DR_SEM && na <= 2; dica_regra++)   // a regra na fina, na miuda, ou sem ela
+        if (h + dica_ad_altura(d, true) <= GFX_H - 8) break;
+    dica_quando_cabe = h + dica_ad_altura(d, true) <= GFX_H - 8;
+    int ha = dica_ad_altura(d, dica_quando_cabe);
+    dica_ad_max = AD_LADOS;
+    if (h + ha > GFX_H - 8 && na > 2) {         // nem sem as etiquetas: os que cabem, e a linha do resto
+        dica_ad_max = (GFX_H - 8 - h - 8) / DICA_AD_LIN - 1;
+        if (dica_ad_max < 1) dica_ad_max = 1;
+        ha = (dica_ad_max + 1) * DICA_AD_LIN + 8;
+    }
+    h += ha;
     // Sempre para baixo, centrada embaixo da coisa: nao cobre o que esta em
     // cima dela na mesa. Se nao couber, encosta no pe da tela; e se assim
     // fosse cobrir a propria coisa, vai para o lado dela.
@@ -144,15 +207,29 @@ static void desenha_dica(const int *r, const dica_t *d)
         int wc = ui_selo(x + w + 9, y + 3, c2, cor_rar(d->id), GFX_MIUDO);
         icone_protecao(x + w + 8 + wc + 6, y + 3, nao_anulavel_t(d->id), nao_roubavel_t(d->id));   // as protecoes dele
     }
-    int lin = quebra_linhas(x, y + TXT_H + 2, r[2] - 16, 7, desc, C_MARFIM_S);
-    // Os adesivos colados nele: o simbolo no vinil, o nome na cor dele, o lado
-    // e (com ate dois) a regra.
+    int yd = y + TXT_H + 2;
+    if (d->tipo == DICA_ADESIVO) { ad_quando_selo(x, yd, d->id); yd += ad_quando_h(d->id); }   // quando ele age
+    int lin = quebra_linhas(x, yd, r[2] - 16, 7, desc, C_MARFIM_S);
+    int yy = yd + lin * LINHA_FINA + 4;
+    const char *desl = dica_desligado(d);
+    if (desl) {                                          // na mao, sem render agora: por que
+        gfx_rect(x, yy, r[2] - 16, 1, C_LATAO_ESC);
+        gfx_texto(x, yy + 3, "Poder desativado", C_VINHO_CLR, 1, true);
+        yy += 5 + TXT_H + quebra_linhas(x, yy + 3 + TXT_H, r[2] - 16, 2, desl, C_MARFIM_S) * LINHA_FINA + 2;
+    }
+    // Os adesivos colados nele: o simbolo no vinil, o nome na cor dele, o lado,
+    // a etiqueta de quando age e (com ate dois) a regra.
     int lados[AD_LADOS], n = dica_adesivos(d, lados);
     if (!n) return;
-    int yy = y + TXT_H + 2 + lin * LINHA_FINA + 4;
     gfx_rect(x, yy, r[2] - 16, 1, C_LATAO_ESC);
     yy += 5;
     for (int i = 0; i < n; i++) {
+        if (i >= dica_ad_max) {                          // nao cabem todos: quantos ficaram de fora
+            char s[32];
+            snprintf(s, sizeof s, "e mais %d adesivo%s", n - i, n - i > 1 ? "s" : "");
+            gfx_texto(x + 18, yy - 2, s, C_TEXTO_M, GFX_FINO, false);
+            break;
+        }
         int a = ad_no_lado(&d->pc, lados[i]);
         const adesivo_t *ad = &ADESIVO[a];
         ad_solto_d(x + 6, yy + 7, a, 1, 0);
@@ -166,7 +243,14 @@ static void desenha_dica(const int *r, const dica_t *d)
             gfx_texto(x + 18 + wn + 6 + wl + 4, yy - 2, s, C_OURO, GFX_FINO, false);
         }
         yy += DICA_AD_LIN;
-        if (n <= 2) yy += quebra_linhas(x + 18, yy - 2, DICA_AD_W, 3, AD_TEXTO[a], C_TEXTO_M) * LINHA_FINA + 2;
+        if (dica_quando_cabe) {                          // quando ele age
+            ad_quando_selo(x + 18, yy - 3, a);
+            yy += ad_quando_h(a);
+        }
+        if (n <= 2 && dica_regra == DR_FINA)
+            yy += quebra_linhas(x + 18, yy - 2, DICA_AD_W, DICA_AD_TXT, AD_TEXTO[a], C_TEXTO_M) * LINHA_FINA + 2;
+        else if (n <= 2 && dica_regra == DR_MIUDA)
+            yy += quebra_linhas_em(x + 18, yy, DICA_AD_W, 99, AD_TEXTO[a], C_TEXTO_M, GFX_MIUDO_FIXO, 10) * 10 + 2;
     }
 }
 
@@ -238,6 +322,8 @@ void dado_desenha(void)
     foco_bx = -1;
     zonas_fase = fase;
     bolsas_vistas = 0;
+    flut_quadro++;
+    flut_res[0] = flut_res[1] = 0;       // quem ocupa o meio da mesa reserva de novo (flutua_reserva)
     // A cortina fechando cobre a tela inteira com a loja guardada (cort_buf):
     // o que estaria embaixo nao aparece, e nem e desenhado.
     if (t_cort < 0 || t_cort >= CORT_FECHA) desenha_tudo();
@@ -259,6 +345,7 @@ void dado_desenha(void)
         desenha_aviso_entrada();
         des_elevador();
         des_virada_anuncio();
+        des_entrada();
         des_bolsa_nova();
         cq_cartao_rodada();                      // o fim da rodada: as conquistas dela, paradas ate o clique
         cq_aviso_desenha();
@@ -310,6 +397,7 @@ static void desenha_tudo(void)
         desenha_fila(outro(vez));
         desenha_lances();                        // o ultimo lance de aposta de cada um
         desenha_vez_luz();                       // dois na mesa: a luz do lado de quem monta
+        if (pote > 0) pote_mesa();               // o pote fica na mesa a rodada toda
         if (t_anuncio > 0) break;                // o anuncio vem por cima, no fim
         if (anuncia_maquina()) {                 // a maquina monta sem menu
             desenha_fila(vez);
@@ -326,6 +414,7 @@ static void desenha_tudo(void)
         desenha_jingle_copias();                 // as copias dos Jingle Bells voando para a bolsa
         desenha_vez_luz();                       // dois na mesa: a luz do lado de quem responde
         desenha_hora();                          // a hora da verdade: a mesa escurece em volta do dado
+        desenha_vinheta();                       // o dado muito bom: o holofote
         if (t_anuncio > 0 && (fase == F_APOSTA || fase == F_JOGA)) pote_mesa();   // o anuncio vem no fim
         else if (fase == F_APOSTA)    desenha_aposta();
         else if (fase == F_RESULTADO) { desenha_log(); desenha_resultado(); }
@@ -334,5 +423,9 @@ static void desenha_tudo(void)
         if (fase == F_ROLANDO || fase == F_ARRUMA) desenha_lance();
         break;
     }
+    // Dois na mesma mesa: os porta-retratos passam da faixa para o feltro;
+    // desenhados aqui, por cima, para a luz da vez (e o escuro da loja) nao
+    // cortar a ponta deles.
+    if (modo == M_DOIS) for (int j = 0; j < 2; j++) retrato_faixa(j, retrato_faixa_x[j], 0);
     ui_foco_cor = 0;
 }

@@ -20,14 +20,17 @@
 #include "desafio/retratos.inc"   // os bustos em pixels
 #include "desafio/amuletos.inc"   // os amuletos da run
 #include "desafio/perfis.inc"     // ate 3 perfis por aparelho
+#include "desafio/molduras.inc"   // as molduras de retrato que os chefes dao
 #include "desafio/conquistas.inc" // os itens que abrem por um feito, e nao por um chefe
 #include "desafio/mapa.inc"       // o sorteio, a loja, as mesas de cada salao e os oponentes
+#include "desafio/vistos.inc"     // o selo "novo" no que abriu, ate ser visto
 #include "desafio/bolsas.inc"     // as bolsas do comeco da run: regra, icone e o que abre cada uma
 #include "desafio/andamento.inc"  // salvamento e andamento da run
 #include "desafio/desenho.inc"    // o salao, a bolsa, a vitoria e o fim de run
 #include "desafio/loja.inc"       // a loja depois de cada mesa
 #include "desafio/amuleto_escolha.inc" // a escolha e a troca de amuleto
 #include "desafio/telas.inc"      // perfis e dificuldades
+#include "desafio/dois.inc"       // 2 jogadores: cada um escolhe o seu perfil (ou visitante)
 #include "desafio/predio_salas.inc" // as salas de cada andar do cassino
 #include "desafio/predio.inc"     // o predio e a botoeira da tela de Dificuldade
 #include "desafio/bolsa_escolha.inc" // a escolha da bolsa, em fichas, no comeco da run

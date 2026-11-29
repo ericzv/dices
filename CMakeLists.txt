@@ -61,10 +61,25 @@ endif()
 # gera um .c com os bytes de cada arquivo (cmake/embute_sons.cmake). O script
 # recebe so a pasta e lista os .ogg ele mesmo: a lista inteira na linha de
 # comando passa do limite do Windows (8191 caracteres no cmd).
+#
+# Na versao do navegador as trilhas (trilha*.ogg: 3 MB, quase metade do que
+# se baixava) ficam de fora do jogo: vao como arquivos ao lado da pagina, e
+# o jogo as busca depois de abrir (desktop/som.c). A publicacao tem de levar
+# os trilha*.ogg junto com o index.wasm.
 file(GLOB SONS_OGG CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/desktop/sons/*.ogg)
 set(SONS_C ${CMAKE_CURRENT_BINARY_DIR}/sons_embutidos.c)
+set(SONS_FORA "")
+if (EMSCRIPTEN)
+    set(SONS_FORA "^trilha")
+    file(GLOB SONS_TRILHAS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/desktop/sons/trilha*.ogg)
+    foreach(arq IN LISTS SONS_TRILHAS)
+        get_filename_component(nome ${arq} NAME)
+        configure_file(${arq} ${nome} COPYONLY)
+    endforeach()
+endif()
 add_custom_command(OUTPUT ${SONS_C}
     COMMAND ${CMAKE_COMMAND} -DSAIDA=${SONS_C} -DPASTA=${CMAKE_CURRENT_SOURCE_DIR}/desktop/sons
+            -DFORA=${SONS_FORA}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embute_sons.cmake
     DEPENDS ${SONS_OGG} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embute_sons.cmake
     COMMENT "Embutindo os sons do jogo"
@@ -261,6 +276,16 @@ if (DADO_TESTES AND NOT CMAKE_CROSSCOMPILING AND NOT EMSCRIPTEN)
         add_test(NAME online_espera COMMAND online 4 150000 3 120 1 3 2 1 1 6)
         # A pagina parada enquanto o rival aperta mais teclas do que cabem na fila.
         add_test(NAME online_fila COMMAND online 2 150000 3 0 0 1 0 0 2 6)
+    endif()
+    # O cache dos dados pousados nao muda um pixel: o mesmo roteiro (partidas,
+    # dois na mesa, cenas montadas, todos os tipos de dado, a vinheta, o fim)
+    # em dois processos, um sem o cache e outro com, comparando a tela inteira
+    # de cada quadro. build/cache_dados --tudo e o roteiro longo; --tempo mede.
+    if (UNIX)
+        add_executable(cache_dados tests/cache_dados.c src/ui/gfx.c src/ui/fonte.c desktop/rede.c)
+        target_include_directories(cache_dados PRIVATE src desktop)
+        target_link_libraries(cache_dados PRIVATE m)
+        add_test(NAME cache_dados COMMAND cache_dados)
     endif()
     # A rede do navegador (web/shell.html) num servidor MQTT de mentira:
     # perdas, repeticoes, quedas, versoes diferentes, marcos e o convite.

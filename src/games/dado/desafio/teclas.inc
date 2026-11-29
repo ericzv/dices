@@ -15,7 +15,7 @@ static bool des_tecla(int k, int e)
         }
         if (k == KEY_ENTER) {
             som_toca(SOM_FICHA);
-            des_comeca_partida();
+            des_senta();
             return true;
         }
         if (k == KEY_TAB) { cursor = 0; fase = F_RBOLSA; }
@@ -78,7 +78,7 @@ static bool des_tecla(int k, int e)
         return true;
 
     case F_CREDITOS:
-        if (k == KEY_ENTER) volta_ao_menu();
+        if (k == KEY_ENTER || k == KEY_ESC) volta_ao_menu();
         return true;
 
     case F_PERFIS: {
@@ -90,6 +90,8 @@ static bool des_tecla(int k, int e)
                 salva_apaga(chave_run());
                 hist_apaga(pf_cur);
                 salva_apaga(chave_estilo(pf_cur));
+                salva_apaga(chave_vistos(pf_cur));
+                vistos_de = -2;                  // relidos na proxima vez
                 memset(&perfis[pf_cur], 0, sizeof perfis[pf_cur]);
                 perfil_atual = antes == pf_cur ? -1 : antes;
                 perfis_salva();
@@ -236,6 +238,9 @@ static bool des_tecla(int k, int e)
 
     case F_RBOLSAS:
         return bs_tecla(k, e);
+
+    case F_DOIS:
+        return dois_tecla(k, e);
 
     default:
         return false;

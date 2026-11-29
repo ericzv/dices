@@ -101,7 +101,8 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
     int r = outro(j);
     bool vale = d->est[j][k] == V_VALIDO, de_novo = age_modo & EVM_CARIMBO;
     uint8_t bit = (uint8_t)(1 << k);
-    int8_t mx = de_novo ? 1 : 2;                 // o x2 carimbado: so mais um degrau
+    int8_t mx = de_novo ? 1 : 2;                 // o x2 carimbado: so mais um degrau (para o aviso)
+    char fica[64];                               // "(fica x3)": o multiplicador que somou com outro
     const char *pre = ad_prefixo(d, age_modo, copia, j, k);
     evento_t *e = NULL;
     switch (a) {
@@ -127,8 +128,9 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
     }
     case AD_ELETRONICO:
         if (!vale) return false;
-        d->mult[j][k] = (int8_t)(d->mult[j][k] + mx);
-        e = evento(gera, EV_ADESIVO, j, k, j, k, mx, de_novo ? "%sEletrônico: x3 no %d" : "%sEletrônico: x2 no %d", pre, F[j].valor[k]);
+        mult_soma(&d->mult[j][k], 2);
+        texto_fica(fica, sizeof fica, j, d->mult[j], bit, d->mult[j][k] != (de_novo ? 3 : 2) ? bit : 0);
+        e = evento(gera, EV_ADESIVO, j, k, j, k, mx, de_novo ? "%sEletrônico: x3 no %d%s" : "%sEletrônico: x2 no %d%s", pre, F[j].valor[k], fica);
         if (e) { e->mascara = bit; memcpy(e->por_dado, d->mult[j], N_FILA); }
         break;
     case AD_LOBO:
@@ -192,9 +194,12 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
             bool vale2 = d->est[j][p] == V_VALIDO;
             if (!vale2 && (!vale || ele)) continue;
             uint8_t m = 0;
-            if (vale && !ele) { d->mult[j][k] = (int8_t)(d->mult[j][k] + mx); m |= bit; ele = true; }
-            if (vale2) { d->mult[j][p] = (int8_t)(d->mult[j][p] + mx); m |= (uint8_t)(1 << p); }
-            e = evento(gera, EV_ADESIVO, j, k, j, p, mx, de_novo ? "%sImantado: dois %d, x3" : "%sImantado: dois %d, x2", pre, F[j].valor[k]);
+            if (vale && !ele) { mult_soma(&d->mult[j][k], 2); m |= bit; ele = true; }
+            if (vale2) { mult_soma(&d->mult[j][p], 2); m |= (uint8_t)(1 << p); }
+            uint8_t passou = 0;
+            for (int q = 0; q < N_FILA; q++) if (m >> q & 1 && d->mult[j][q] != (de_novo ? 3 : 2)) passou |= (uint8_t)(1 << q);
+            texto_fica(fica, sizeof fica, j, d->mult[j], m, passou);
+            e = evento(gera, EV_ADESIVO, j, k, j, p, mx, de_novo ? "%sImantado: dois %d, x3%s" : "%sImantado: dois %d, x2%s", pre, F[j].valor[k], fica);
             if (e) { e->mascara = m; memcpy(e->por_dado, d->mult[j], N_FILA); }
             ad_marca(e, a, copia, age_modo);
             agiu = true;
@@ -211,7 +216,7 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
                                                          : "%sFigurinha: %d figurinhas, +%d, e junta mais uma", pre, n, n);
         break;
     }
-    case AD_ETIQUETA: {                          // +1 por Etiqueta nos seus dados
+    case AD_ETIQUETA: {                          // +1 por Etiqueta na sua bolsa
         if (!vale) return false;
         int n = etiquetas_de(j);
         d->semente[j] += n;
@@ -220,8 +225,9 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
     }
     case AD_LENTICULAR:                          // valendo, x2; anulado, -4 no seu placar
         if (vale) {
-            d->mult[j][k] = (int8_t)(d->mult[j][k] + mx);
-            e = evento(gera, EV_ADESIVO, j, k, j, k, mx, de_novo ? "%sLenticular: x3 no %d" : "%sLenticular: x2 no %d", pre, F[j].valor[k]);
+            mult_soma(&d->mult[j][k], 2);
+            texto_fica(fica, sizeof fica, j, d->mult[j], bit, d->mult[j][k] != (de_novo ? 3 : 2) ? bit : 0);
+            e = evento(gera, EV_ADESIVO, j, k, j, k, mx, de_novo ? "%sLenticular: x3 no %d%s" : "%sLenticular: x2 no %d%s", pre, F[j].valor[k], fica);
             if (e) { e->mascara = bit; memcpy(e->por_dado, d->mult[j], N_FILA); }
         } else if (d->est[j][k] == V_ANULADO) {
             d->delta[j] -= LENTICULAR_PERDE;
@@ -367,6 +373,9 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
     // nao gruda duas); o que nao grudou (outro ja tinha grudado), nao.
     if (a == AD_CHICLETE) {
         if (F[j].chiclete != k + 1 || (age_modo & EVM_CARIMBO)) return false;
+        // Dois Chicletes vizinhos da Moldura: so o primeiro (o de baixo) grudou.
+        if ((age_modo & EVM_MOLDURA) && age_lado > F[j].lado[k]
+            && ad_no_lado(peca_fila(j, k), F[j].lado[k] - 1) == AD_CHICLETE) return false;
         if (primeira) (*agiram)++;
         return true;
     }
@@ -387,20 +396,14 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
 }
 // A Moldura no lado de cima do dado k de j: os adesivos dos lados de numero
 // vizinho (o de baixo e o de cima) tambem agem - menos os do lance, o Patinho
-// Feio, a Dupla Face e outra Moldura (nada emoldura de novo).
+// Feio, a Dupla Face e outra Moldura (nada emoldura de novo). Dos do lance, so
+// o Remendo vizinho age (os +2 dele ja entraram no numero, no pouso: remenda);
+// aqui ele so conta, como o de cima. Os que agem no pouso (o Barro, a
+// Massinha, o Chiclete, o Xerox e o germe do Infectado) ja agiram la, tambem
+// pela Moldura (adesivos_no_pouso).
 static void moldura_fila(int j, int k, int *viz)
 {
-    viz[0] = viz[1] = AD_NADA;
-    const peca_t *p = peca_fila(j, k);
-    if (!p || ad_no_lado(p, F[j].lado[k]) != AD_MOLDURA) return;
-    for (int q = 0; q < 2; q++) {
-        int l = F[j].lado[k] + (q ? 1 : -1);
-        if (l < ad_lado_min(p->tipo) || l > ad_lado_max(p->tipo)) continue;
-        int b = ad_no_lado(p, l);
-        if (b == AD_MOLDURA || b == AD_DUPLA || b == AD_PATINHO || b == AD_HOLOGRAFICO || b == AD_PURPURINA
-            || b == AD_CARIMBO || ad_do_pouso(b)) continue;
-        viz[q] = b;
-    }
+    for (int q = 0; q < 2; q++) viz[q] = ad_moldura_fila(j, k, q);   // (fila.inc)
 }
 // As Miras de j (as do lado de cima, as da Dupla Face e da Moldura, e a
 // repeticao do Carimbo e da Tela), pela mesma ordem da passada dos adesivos.
@@ -467,7 +470,7 @@ static void adesivos_de(desfecho_t *d, int j, bool gera)
                 age_modo = (q == 1 ? EVM_DUPLA : q >= 2 ? EVM_MOLDURA : 0) | (c ? EVM_CARIMBO : 0);
                 age_vez = q * 2 + c;
                 bool agiu = age_um(d, j, k, x, gera, c == 0, fonte, qual, &n_fonte, &agiram);
-                duplo |= agiu && q;
+                duplo |= (agiu || (q >= 2 && x == AD_REMENDO)) && q;   // (o Remendo vizinho da Moldura agiu no pouso)
                 carimbou |= agiu && c;
             }
         }
@@ -557,17 +560,19 @@ static void adesivos_de(desfecho_t *d, int j, bool gera)
 // O Bilhete Premiado (adesivos_de anotou os que valeram), no fim de tudo: o
 // bonus dos dados validos de j vale em dobro - o que os poderes e amuletos
 // somaram em cada dado e os pontos a parte (a semente: os dos adesivos e dos
-// poderes que pontuam por fora). O numero que cada dado tirou, nao. Com dois
-// Bilhetes, dobra duas vezes; o Holografico copia cada um, e dobra de novo.
-static void dobra_bonus(desfecho_t *d, int j, int k, bool gera, bool copia, bool carimbo)
+// poderes que pontuam por fora). O numero que cada dado tirou, nao. Como os
+// multiplicadores, os Bilhetes se somam pelo que passa de x1: cada um (e a
+// segunda vez do carimbado, e cada copia do Holografico) soma de novo o bonus
+// de antes do primeiro Bilhete. Dois dao x3, nao x4.
+typedef struct { int b[N_FILA], sem, vezes; } bilhete_base_t;
+static void dobra_bonus(desfecho_t *d, int j, int k, bool gera, bool copia, bool carimbo, bilhete_base_t *bb)
 {
     int8_t por[N_FILA] = { 0 };
     uint8_t m = 0;
     int extra = 0;
     for (int i = 0; i < F[j].lancados && i < N_FILA; i++) {
         if (d->est[j][i] != V_VALIDO) continue;
-        int b = F[j].bonus[i] + d->bonus[j][i];
-        if (carimbo) b /= 2;                     // carimbado: o x2 vira x3 (mais a metade do ja dobrado)
+        int b = bb->b[i];
         if (b <= 0) continue;
         if (d->bonus[j][i] + b > 127) b = 127 - d->bonus[j][i];
         d->bonus[j][i] = (int8_t)(d->bonus[j][i] + b);
@@ -575,15 +580,16 @@ static void dobra_bonus(desfecho_t *d, int j, int k, bool gera, bool copia, bool
         m |= (uint8_t)(1 << i);
         extra += b * (d->mult[j][i] > 0 ? d->mult[j][i] : 1);
     }
-    int sem = d->semente[j] > 0 ? d->semente[j] : 0;
-    if (carimbo) sem /= 2;
+    int sem = bb->sem;
     d->semente[j] += sem;
     extra += sem;
+    if (extra) bb->vezes++;
     char nome[48];                               // curto: o aviso cabe na mesa
     snprintf(nome, sizeof nome, "%s%s", ad_prefixo(d, carimbo ? EVM_CARIMBO : 0, copia, j, k),
              copia || carimbo ? "Bilhete" : "Bilhete Premiado");
-    evento_t *e = evento(gera, EV_ADESIVO, j, k, j, k, sem, extra ? (carimbo ? "%s: bônus x3, +%d" : "%s: bônus em dobro, +%d")
-                                                                 : "%s: nenhum bônus para dobrar", nome, extra);
+    evento_t *e = !extra ? evento(gera, EV_ADESIVO, j, k, j, k, sem, "%s: nenhum bônus para dobrar", nome)
+                : bb->vezes > 1 ? evento(gera, EV_ADESIVO, j, k, j, k, sem, "%s: bônus em dobro, +%d (fica x%d)", nome, extra, bb->vezes + 1)
+                : evento(gera, EV_ADESIVO, j, k, j, k, sem, "%s: bônus em dobro, +%d", nome, extra);
     ad_marca(e, AD_BILHETE, copia, carimbo ? EVM_CARIMBO : 0);
     if (e) { e->mascara = m; memcpy(e->por_dado, por, N_FILA); }
 }
@@ -592,19 +598,23 @@ static void dobra_bonus(desfecho_t *d, int j, int k, bool gera, bool copia, bool
 // Saideira) pode ter anulado o dado depois de ele ser anotado.
 static void bilhete_de(desfecho_t *d, int j, bool gera)
 {
+    bilhete_base_t bb = { .vezes = 0 };          // o bonus de antes do primeiro Bilhete: cada um soma ele de novo
+    for (int i = 0; i < F[j].lancados && i < N_FILA; i++)
+        if (d->est[j][i] == V_VALIDO) bb.b[i] = F[j].bonus[i] + d->bonus[j][i];
+    bb.sem = d->semente[j] > 0 ? d->semente[j] : 0;
     uint8_t vale = 0;
     for (int k = 0; k < F[j].lancados && k < N_FILA; k++)
         if (d->bilhete[j] >> k & 1 && d->est[j][k] == V_VALIDO) {
             vale |= (uint8_t)(1 << k);
-            dobra_bonus(d, j, k, gera, false, false);
-            if (d->bil_carimbo[j] >> k & 1) dobra_bonus(d, j, k, gera, false, true);
+            dobra_bonus(d, j, k, gera, false, false, &bb);
+            if (d->bil_carimbo[j] >> k & 1) dobra_bonus(d, j, k, gera, false, true, &bb);
         }
     int n = 0;                                   // os Bilhetes que o Holografico copia
     for (int k = 0; k < N_FILA; k++) n += vale >> k & 1;
     for (int k = 0; k < F[j].lancados && k < N_FILA; k++) {
         if (d->est[j][k] != V_VALIDO) continue;  // o Holografico tambem precisa terminar valendo
-        for (int c = 0; c < d->bil_holo[j][k] * n; c++) dobra_bonus(d, j, k, gera, true, false);
-        for (int c = 0; c < d->bil_holo_c[j][k] * n; c++) dobra_bonus(d, j, k, gera, true, true);
+        for (int c = 0; c < d->bil_holo[j][k] * n; c++) dobra_bonus(d, j, k, gera, true, false, &bb);
+        for (int c = 0; c < d->bil_holo_c[j][k] * n; c++) dobra_bonus(d, j, k, gera, true, true, &bb);
     }
 }
 

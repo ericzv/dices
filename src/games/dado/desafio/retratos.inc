@@ -33,10 +33,58 @@ static uint16_t luz(uint16_t c)
 // boca. expr: EX_* (falas.inc) - calma, brava, alegre, preocupada; e as de
 // reacao: surpresa, desdem e seria (calma, sem piscar). Quando o oponente
 // reage, rosto_ex passa por cima da expressao de sempre dele.
+// Para ler em 2x, cada humor tem um sinal maior que a sobrancelha: o rosto
+// um tom mais vermelho no bravo, as bochechas coradas e o sorriso largo no
+// alegre, a gota de suor no preocupado (rosto_gota: o Novato tem a dele).
 static int rosto_ex = -1;
+static bool rosto_gota = true;
+// Para onde o oponente olha, na mesa (so o retrato dele na faixa; os outros
+// olham sempre para a frente): a pupila anda um pixel. Para a frente (para
+// voce) falando, reagindo e na sua vez; atras do dado que rola e, pousado,
+// para ele; para baixo montando a fila ou pensando no lance dele; de lado
+// (para fora da mesa) um instante depois de perder a rodada.
+enum { OL_FRENTE, OL_BAIXO, OL_DIR, OL_BAIXO_DIR, OL_ESQ };
+static bool olhar_na_faixa;              // desenhando o retrato do oponente na faixa da mesa
+static int rosto_olhar;                  // o olhar pedido a rosto()
+static int rosto_olhou;                  // o que rosto() desenhou de fato (piscando, ou na careta, fica OL_FRENTE)
+#define OLHAR_X 66                       // o meio do retrato do oponente na faixa
+#define OLHAR_Y 34
+static int olhar_para(float x, float y)
+{
+    float dx = x - OLHAR_X, dy = y - OLHAR_Y;
+    if (dy < 20 || dx > 2.4f * dy) return OL_DIR;
+    return dx < 0.5f * dy ? OL_BAIXO : OL_BAIXO_DIR;
+}
+static int olhar_agora(void)
+{
+    if (t_fala > 0.3f || t_reacao > 0) return OL_FRENTE;       // falando ou reagindo: para voce
+    switch (fase) {
+    case F_ROLANDO: case F_ARRUMA:
+        if (n_voo > 0) return olhar_para(voo[n_voo - 1].x, voo[n_voo - 1].y);
+        return OL_BAIXO_DIR;
+    case F_VEREDITO: {                                         // o dado que acabou de pousar
+        int k = F[vez].lancados - 1;
+        return olhar_para((float)slot_x(k < 0 ? 0 : k), (float)zona(vez));
+    }
+    case F_JOGA:    return vez == 1 ? OL_BAIXO : (fmodf(t_fase, 3.4f) > 2.6f ? OL_BAIXO_DIR : OL_FRENTE);
+    case F_ORDEM:   return vez == 1 ? OL_BAIXO : OL_FRENTE;
+    case F_APOSTA:  return vez == 1 ? (fmodf(t_fase, 1.6f) < 0.8f ? OL_BAIXO_DIR : OL_DIR) : OL_FRENTE;
+    case F_EFEITOS: return OL_BAIXO_DIR;
+    case F_RESULTADO: return res_quem == 0 && t_fase > 0.35f && t_fase < 1.9f ? OL_ESQ : OL_FRENTE;
+    default: return OL_FRENTE;
+    }
+}
+// Onde ficou a pupila de cada olho (0 o da esquerda, 1 o da direita) e se o
+// olhar desceu: para quem desenha por cima dos olhos (os furos da mascara do
+// Ladrao, os olhos verdes da Bruxa, o olho arregalado do Maluco).
+static int olho_px(int o) { return o ? (rosto_olhou == OL_DIR || rosto_olhou == OL_BAIXO_DIR ? 12 : 11) : (rosto_olhou == OL_ESQ ? 7 : 8); }
+static bool olho_baixo(void) { return rosto_olhou == OL_BAIXO || rosto_olhou == OL_BAIXO_DIR; }
 static void rosto(int hy, uint16_t pele, uint16_t cabelo, int expr, bool pisca, int boca)
 {
+    rosto_olhou = OL_FRENTE;
+    bool sinal = rosto_ex >= 0;                                 // so quando reage (ou no humor da rodada): a cara de sempre fica como e
     if (rosto_ex >= 0) expr = rosto_ex;
+    if (sinal && expr == EX_BRAVA) pele = gfx_mistura(pele, RGB(214, 84, 70), 22);
     if (expr == EX_SURPRESA || expr == EX_SERIA) pisca = false;   // de olhos bem abertos
     static const int8_t X0[12] = { 7, 6, 5, 5, 5, 5, 5, 5, 5, 5, 6, 7 };
     for (int i = 0; i < 12; i++) {
@@ -56,8 +104,16 @@ static void rosto(int hy, uint16_t pele, uint16_t cabelo, int expr, bool pisca, 
         rr(7, ey, 2, 1, sombra(pele)); rp(8, ey + 1, olho); rp(7, ey + 1, C_BRANCO);
         rr(11, ey, 2, 1, sombra(pele)); rp(12, ey + 1, olho); rp(11, ey + 1, C_BRANCO);
     } else {
-        rp(7, ey, C_BRANCO); rp(8, ey, olho); rp(8, ey + 1, olho); rp(7, ey + 1, luz(pele));
-        rp(12, ey, C_BRANCO); rp(11, ey, olho); rp(11, ey + 1, olho); rp(12, ey + 1, luz(pele));
+        // Os dois olhos para o mesmo lado (a pupila troca de coluna no olho
+        // de fora) e, para baixo, a pupila so na linha de baixo, com o
+        // branco em cima. De frente: como sempre foi.
+        rosto_olhou = rosto_olhar;
+        bool baixo = olho_baixo();
+        for (int o = 0; o < 2; o++) {
+            int x0 = o ? 11 : 7, px = olho_px(o), bx = px == x0 ? x0 + 1 : x0;
+            rp(bx, ey, C_BRANCO); rp(bx, ey + 1, luz(pele));
+            rp(px, ey, baixo ? C_BRANCO : olho); rp(px, ey + 1, olho);
+        }
     }
     uint16_t sob = sombra(cabelo);
     switch (expr) {                                             // sobrancelhas
@@ -68,9 +124,15 @@ static void rosto(int hy, uint16_t pele, uint16_t cabelo, int expr, bool pisca, 
     default:            rr(7, ey - 2, 2, 1, sob); rr(11, ey - 2, 2, 1, sob); break;
     }
     rp(10, ey + 2, sombra(pele));                               // nariz
+    if (sinal && expr == EX_ALEGRE) {                           // as bochechas coradas
+        uint16_t corada = gfx_mistura(pele, RGB(222, 96, 96), 45);
+        rr(6, ey + 2, 2, 1, corada); rr(12, ey + 2, 2, 1, corada);
+    }
+    if (sinal && expr == EX_PREOCUPADA && rosto_gota) { rp(13, hy + 3, RGB(176, 214, 236)); rp(13, hy + 4, RGB(120, 170, 210)); }
     uint16_t lab = RGB(120, 52, 52);
     int my = hy + 10;
     if (boca || expr == EX_SURPRESA) { rr(9, my - 1, 2, 2, RGB(60, 22, 26)); rp(8, my - 1, lab); rp(11, my - 1, lab); }
+    else if (sinal && expr == EX_ALEGRE) { rr(8, my - 1, 4, 1, lab); rp(7, my - 2, lab); rp(12, my - 2, lab); }   // o sorriso largo
     else if (expr == EX_ALEGRE) { rr(9, my - 1, 2, 1, lab); rp(8, my - 2, lab); rp(11, my - 2, lab); }
     else if (expr == EX_BRAVA) { rr(8, my - 1, 4, 1, lab); }
     else if (expr == EX_DESDEM) { rr(9, my - 1, 2, 1, lab); rp(11, my - 2, lab); }      // um canto so
@@ -110,13 +172,23 @@ static void gorro_natal(int hy)
     rr(16, hy - 2, 2, 2, BRANCA); rp(17, hy - 1, gfx_mistura(BRANCA, C_BARRA, 15));   // o pompom
     rr(4, hy - 1, 12, 2, BRANCA); rr(4, hy, 12, 1, gfx_mistura(BRANCA, C_BARRA, 12)); // a barra de pelucia
 }
+// O cachecol: uma volta so no pescoco (a gola, a gravata e o colar de cada um
+// continuam a vista) e a ponta caida de lado, em quatro padroes: listrado
+// vermelho, listrado verde, xadrez vinho e azul com flocos.
 static void cachecol_natal(int perso)
 {
-    uint16_t a = perso % 2 ? RGB(190, 40, 46) : RGB(46, 120, 70), b = RGB(240, 238, 232);
-    for (int x = 4; x < 16; x++) { rp(x, 16, (x / 2) % 2 ? a : b); rp(x, 17, (x / 2) % 2 ? b : a); }   // a volta, em listras
-    rr(12, 18, 3, 3, a); rr(12, 19, 3, 1, b);                  // a ponta caida, com franja
-    rp(12, 21, b); rp(14, 21, b);
-    rr(15, 18, 1, 3, sombra(a));
+    static const uint16_t A[4] = { RGB(190, 40, 46), RGB(46, 120, 70), RGB(150, 62, 80), RGB(56, 86, 150) };
+    static const uint16_t B[4] = { RGB(240, 238, 232), RGB(240, 238, 232), RGB(228, 194, 106), RGB(168, 204, 230) };
+    int q = (perso / 2 + perso) % 4;
+    uint16_t a = A[q], b = B[q];
+    for (int x = 6; x < 14; x++) {                              // a volta, logo abaixo do queixo
+        bool cl = q == 2 ? (x & 1) : q == 3 ? x % 3 == 0 : (x / 2) % 2;
+        rp(x, 15, cl ? b : a); rp(x, 16, q == 2 ? (cl ? a : b) : q == 3 ? a : (cl ? b : a));
+    }
+    rp(6, 16, sombra(a)); rp(13, 16, sombra(a));
+    int px = perso % 2 ? 5 : 13;                                // a ponta, de um lado ou do outro
+    rr(px, 17, 2, 3, a); rp(px + (q != 2), 18, b);
+    rp(px, 20, b); rp(px + 1, 20, sombra(a));                   // a franja
 }
 static void tiara_rena(int hy)
 {
@@ -140,6 +212,8 @@ static void enfeite_natal(int perso, int hy)
 }
 
 static int avatar_retrato(void);         // desafio/telas.inc: o perso do avatar do perfil
+static bool retrato_vencido;             // o proximo retrato e de quem perdeu a run (o Coringa: a maquiagem borrada, o chapeu murcho)
+static int retrato_ex = -1;              // >= 0: a expressao que o proximo retrato mostra (a mesa vencida, a foto da run)
 // Desenha as linhas l0..l0+nl-1 do retrato em (x, y).
 static void retrato(int x, int y, int esc, int perso, float t, bool falando, int l0, int nl)
 {
@@ -151,13 +225,16 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
     bool pisca = ciclo > 3.72f;
     int boca = falando ? ((int)(t / 0.22f) % 2) : 0;
     int hy = 3 + dy;
-    bool bravo = modo == M_DESAFIO && perso == perso_virado;   // o chefe virou
+    bool bravo = modo == M_DESAFIO && perso == perso_virado && virada_a_vista();   // o chefe virou
     // O oponente reagindo ao que acabou de acontecer na mesa; fora disso, o
     // humor da rodada (o dele e o seu, no avatar).
     int lado = modo != M_DESAFIO ? -1 : perso == fala_perso ? 1 : perso == avatar_retrato() ? 0 : -1;
     int rex = lado == 1 && t_reacao > 0 ? reacao_expr : lado >= 0 ? humor[lado] : -1;
     if (lado >= 0 && t_humor_pisca[lado] > 0) pisca = true;
+    if (retrato_ex >= 0) rex = retrato_ex;
     rosto_ex = rex;
+    rosto_olhar = olhar_na_faixa && lado == 1 ? olhar_agora() : OL_FRENTE;
+    rosto_olhou = OL_FRENTE;
     const uint16_t PRETO = RGB(34, 30, 32), MARROM = RGB(104, 66, 40),
                    GRISALHO = RGB(178, 176, 172), RUIVO = RGB(196, 84, 46);
     const uint16_t P_CLARA = RGB(234, 196, 160), P_MEDIA = RGB(204, 150, 106), P_ESCURA = RGB(132, 88, 60),
@@ -166,7 +243,9 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
     case 0: {                                                   // NOVATO: bone verde, sardas, moletom
         tronco(RGB(86, 140, 92), P_CLARA, 0, 0, 3);
         rr(8, 17, 4, 1, sombra(RGB(86, 140, 92)));
+        rosto_gota = false;                                     // (a gota dele escorre, logo abaixo)
         rosto(hy, P_CLARA, MARROM, 3, pisca, boca);
+        rosto_gota = true;
         rp(6, hy + 8, RGB(196, 128, 96)); rp(13, hy + 8, RGB(196, 128, 96));     // sardas
         rr(5, hy - 1, 10, 3, RGB(70, 132, 80));                 // bone
         rr(6, hy - 2, 8, 1, RGB(70, 132, 80));
@@ -209,7 +288,19 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         for (int i = 18; i < 22; i += 2) rr(1, i, 18, 1, lis);
         rosto(hy, P_MEDIA, PRETO, 0, pisca, boca);
         rr(5, hy + 5, 10, 3, lis);                              // mascara
-        if (!pisca) { rp(7, hy + 6, C_BRANCO); rp(8, hy + 6, PRETO); rp(11, hy + 6, PRETO); rp(12, hy + 6, C_BRANCO); }
+        // A mascara tapa as sobrancelhas: quem muda sao os furos dela -
+        // inclinados no bravo e no preocupado, redondos no susto, um risco no
+        // alegre, so a pupila no desdem.
+        if (pisca && rex != EX_SURPRESA && rex != EX_SERIA) { }
+        else if (rex == EX_BRAVA)      { rp(7, hy + 5, C_BRANCO); rp(8, hy + 6, PRETO); rp(11, hy + 6, PRETO); rp(12, hy + 5, C_BRANCO); }
+        else if (rex == EX_PREOCUPADA) { rp(7, hy + 7, C_BRANCO); rp(8, hy + 6, PRETO); rp(11, hy + 6, PRETO); rp(12, hy + 7, C_BRANCO); }
+        else if (rex == EX_SURPRESA)   { rr(7, hy + 5, 2, 2, C_BRANCO); rp(8, hy + 6, PRETO); rr(11, hy + 5, 2, 2, C_BRANCO); rp(11, hy + 6, PRETO); }
+        else if (rex == EX_ALEGRE)     { rr(7, hy + 6, 2, 1, C_BRANCO); rr(11, hy + 6, 2, 1, C_BRANCO); }
+        else if (rex == EX_DESDEM)     { rp(8, hy + 6, C_BRANCO); rp(12, hy + 6, C_BRANCO); }
+        else {                                                  // os furos seguem o olhar (para baixo, descem para a beira da mascara)
+            int pe = olho_px(0), pd = olho_px(1), oy = hy + 6 + olho_baixo();
+            rp(pe == 8 ? 7 : 8, oy, C_BRANCO); rp(pe, oy, PRETO); rp(pd, oy, PRETO); rp(pd == 11 ? 12 : 11, oy, C_BRANCO);
+        }
         rr(5, hy - 2, 10, 4, RGB(54, 58, 72));                  // gorro
         rr(5, hy + 1, 10, 1, RGB(74, 80, 98));
         for (int i = 0; i < 5; i++) rp(6 + i, hy + 9 + (i & 1), sombra(P_MEDIA));  // barba por fazer
@@ -222,9 +313,16 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(5, hy - 1, 10, 3, PRETO); rr(5, hy + 2, 1, 3, PRETO); rr(14, hy + 2, 1, 3, PRETO);
         rr(9, hy - 1, 1, 2, luz(PRETO));
         uint16_t aro = RGB(196, 160, 90);                       // oculos redondos: so a armacao
-        rr(7, hy + 5, 2, 1, aro); rr(7, hy + 8, 2, 1, aro); rr(6, hy + 6, 1, 2, aro); rr(9, hy + 6, 1, 2, aro);
-        rr(11, hy + 5, 2, 1, aro); rr(11, hy + 8, 2, 1, aro); rr(10, hy + 6, 1, 2, aro); rr(13, hy + 6, 1, 2, aro);
-        if ((int)(t / 2.7f) % 3 == 0) rp(12, hy + 6, C_BRANCO); // brilho na lente
+        // A sobrancelha escura some na pele e atras da armacao: quem fala sao
+        // os oculos - tortos no preocupado, caidos no nariz no susto, e a
+        // lente inteira brilhando no bravo e no desdem (uma so).
+        int oe = rex == EX_SURPRESA || rex == EX_PREOCUPADA ? 1 : 0, od = rex == EX_SURPRESA ? 1 : 0;
+        rr(7, hy + 5 + oe, 2, 1, aro); rr(7, hy + 8 + oe, 2, 1, aro); rr(6, hy + 6 + oe, 1, 2, aro); rr(9, hy + 6 + oe, 1, 2, aro);
+        rr(11, hy + 5 + od, 2, 1, aro); rr(11, hy + 8 + od, 2, 1, aro); rr(10, hy + 6 + od, 1, 2, aro); rr(13, hy + 6 + od, 1, 2, aro);
+        if (rex == EX_BRAVA) { rr(7, hy + 6, 2, 2, C_BRANCO); rr(11, hy + 6, 2, 2, C_BRANCO); }
+        else if (rex == EX_DESDEM) rr(11, hy + 6, 2, 2, C_BRANCO);
+        else if (rex == EX_ALEGRE) { rp(7, hy + 6, C_BRANCO); rp(12, hy + 6, C_BRANCO); }
+        else if ((int)(t / 2.7f) % 3 == 0) rp(12, hy + 6 + od, C_BRANCO); // brilho na lente
         break;
     }
     case 5: {                                                   // ESPINHENTO: cabelo espetado, jaqueta com rebites
@@ -261,9 +359,19 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(2, 18, 3, 4, RGB(236, 232, 222)); rr(15, 18, 3, 4, RGB(236, 232, 222));  // mangas da camisa
         rosto(hy, P_CLARA, PRETO, bravo ? 1 : 0, pisca, boca);
         rr(5, hy, 10, 2, PRETO); rr(5, hy + 2, 1, 2, PRETO); rr(14, hy + 2, 1, 2, PRETO);
-        rr(4, hy + 1, 12, 1, RGB(60, 150, 100));                // viseira
-        rr(5, hy + 2, 10, 1, gfx_mistura(RGB(60, 150, 100), C_FELTRO, 30));
-        if (bravo) rr(6, hy + 4, 8, 1, sombra(P_CLARA));       // a viseira sombreia o olhar
+        rr(4, hy + 1 + bravo, 12, 1, RGB(60, 150, 100));        // viseira (virado, ele a baixa)
+        rr(5, hy + 2 + bravo, 10, 1, gfx_mistura(RGB(60, 150, 100), C_FELTRO, 30));
+        if (bravo) {                                           // e ela sombreia o olhar: so o brilho dos olhos
+            rr(5, hy + 1, 10, 1, PRETO);                        // (onde a viseira estava, o cabelo)
+            // A sombra da aba: uma faixa inteira na largura do rosto, das
+            // sobrancelhas aos olhos, que clareia na ultima linha.
+            rr(5, hy + 4, 9, 3, gfx_mistura(P_CLARA, PRETO, 62));
+            rr(5, hy + 7, 9, 1, gfx_mistura(P_CLARA, PRETO, 36));
+            if (!pisca) {                                       // no escuro, so dois pontos de luz
+                uint16_t brilho = gfx_mistura(C_BRANCO, RGB(236, 214, 150), 35);
+                rp(olho_px(0), hy + 6, brilho); rp(olho_px(1), hy + 6, brilho);   // (vao com o olhar, de lado; a sombra tapa o resto do olho)
+            }
+        }
         if (!boca) rr(8, hy + 9, 4, 1, PRETO);                  // bigode fino
         break;
     }
@@ -274,9 +382,11 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(5, hy - 1, 10, 3, PRETO); rr(4, hy + 1, 2, 5, PRETO); rr(14, hy + 1, 2, 5, PRETO);
         rr(7, hy - 4, 6, 3, PRETO); rp(12, hy - 4, C_OURO); rp(13, hy - 5, C_OURO);   // coque e grampo
         if (!boca) rr(9, hy + 9, 2, 1, bravo ? RGB(140, 20, 40) : RGB(200, 40, 60));   // batom
-        if (bravo) {                                           // uma sobrancelha erguida; o colar brilha
-            rr(11, hy + 3, 2, 1, sombra(PRETO)); rp(13, hy + 4, sombra(PRETO));
-            if (fmodf(t, 1.8f) < 0.3f) rp(8 + (int)(t / 1.8f) % 4, 17, C_BRANCO);
+        if (bravo) {                                           // uma sobrancelha erguida, a sombra nos olhos; o colar aceso
+            rr(11, hy + 3, 2, 1, PRETO); rp(13, hy + 4, PRETO);
+            rp(7, hy + 5, RGB(150, 62, 80)); rp(12, hy + 5, RGB(150, 62, 80));
+            rr(7, 17, 6, 1, C_AMARELO); rp(10, 18, C_AMARELO); rp(9, 18, C_OURO); rp(11, 18, C_OURO);
+            rp(7 + (int)(t / 0.45f) % 6, 17, C_BRANCO);
         }
         rp(4, hy + 7, C_OURO); rp(15, hy + 7, C_OURO);
         break;
@@ -322,7 +432,8 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(1, 18, 6, 4, P_MEDIA); rr(1, 18, 1, 4, luz(P_MEDIA));  // ombro de fora
         for (int i = 0; i < 6; i++) rr(6 + i, 17 + i / 2, 2, 1, sombra(MANTO));   // a dobra do manto na diagonal
         for (int i = 0; i < 5; i++) rp(7 + i * 2, 17 + (i == 0 || i == 4 ? 0 : 1), RGB(110, 60, 30));   // as contas
-        bool abre = fmodf(t, 5.5f) > 4.6f;                      // quase sempre de olhos fechados
+        bool abre = fmodf(t, 5.5f) > 4.6f                       // quase sempre de olhos fechados: abre de vez quando reage
+                 || rex == EX_BRAVA || rex == EX_PREOCUPADA || rex == EX_DESDEM;
         rosto(hy, P_MEDIA, P_MEDIA, 2, !abre || pisca, boca);
         rr(6, hy, 8, 1, luz(P_MEDIA)); rr(7, hy - 1, 6, 1, P_MEDIA); rr(8, hy - 1, 2, 1, luz(P_MEDIA));
         break;
@@ -379,7 +490,9 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rp(14, hy - 7, CHAP); rp(15, hy - 6, sombra(CHAP));     // a ponta, caida para o lado
         rr(6, hy - 2, 8, 1, RGB(150, 120, 60));                 // a fita
         rr(7, hy - 5, 1, 2, luz(CHAP));
-        if (!pisca && rex < 0) { rp(8, hy + 6, RGB(90, 170, 90)); rp(11, hy + 6, RGB(90, 170, 90)); }   // olhos verdes
+        if (!pisca && rex < 0) {                                // olhos verdes (vao com o olhar)
+            rp(olho_px(0), hy + 6 + olho_baixo(), RGB(90, 170, 90)); rp(olho_px(1), hy + 6 + olho_baixo(), RGB(90, 170, 90));
+        }
         if (!boca) rr(9, hy + 9, 2, 1, RGB(96, 40, 96));        // batom escuro
         break;
     }
@@ -394,7 +507,10 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         static const int8_t ESP[7][2] = { { 3, -2 }, { 5, -3 }, { 7, -4 }, { 10, -4 }, { 12, -3 }, { 14, -3 }, { 16, -2 } };
         for (int i = 0; i < 7; i++) rr(ESP[i][0] + ((i + tw) & 1), hy + ESP[i][1], 1, 2 + (i & 1), CAB);
         rr(3, hy + 1, 2, 3, CAB); rr(15, hy + 1, 2, 3, CAB); rp(2, hy + 2 + tw, CAB); rp(17, hy + 3 - tw, CAB);
-        if (!pisca && rex < 0) { rr(11, hy + 5, 3, 3, C_BRANCO); rp(12, hy + 6, RGB(30, 26, 30)); }   // o olho arregalado
+        if (!pisca && rex < 0) {                                // o olho arregalado (a pupila anda dentro dele)
+            rr(11, hy + 5, 3, 3, C_BRANCO);
+            rp(12 + (olho_px(1) == 12) - (olho_px(0) == 7), hy + 6 + olho_baixo(), RGB(30, 26, 30));
+        }
         if (!boca && rex < 0) {                                 // o sorriso largo, de dentes
             rr(7, hy + 9, 6, 1, RGB(60, 22, 26)); rr(8, hy + 9, 4, 1, C_BRANCO);
             rp(6, hy + 8, RGB(120, 52, 52)); rp(13, hy + 8, RGB(120, 52, 52));
@@ -411,6 +527,7 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(4, hy + 1, 12, 1, VIS); rr(5, hy + 2, 10, 1, gfx_mistura(VIS, C_FELTRO, 35));   // a viseira
         uint16_t aro = RGB(196, 160, 90);                       // os oculos de meia-lua, na ponta do nariz
         rr(6, hy + 7, 3, 1, aro); rr(11, hy + 7, 3, 1, aro); rp(10, hy + 7, aro);
+        if (olho_baixo()) { rp(olho_px(0), hy + 7, PRETO); rp(olho_px(1), hy + 7, PRETO); }   // olhando para baixo: por dentro da meia-lua
         if ((int)(t / 3.1f) % 3 == 0) rp(12, hy + 7, C_BRANCO);
         rp(4, hy + 8, C_BRANCO); rp(15, hy + 8, C_BRANCO);      // brincos de perola
         if (!boca) rr(9, hy + 9, 2, 1, RGB(170, 50, 60));
@@ -424,7 +541,7 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
         rr(8, 17, 4, 2, RGB(226, 222, 212)); rp(9, 19, RGB(226, 222, 212)); rp(10, 19, RGB(226, 222, 212));   // o lenco branco
         rosto(hy, PELE, RGB(70, 70, 74), 0, pisca, boca);
         rr(6, hy + 11, 8, 1, PELE); rr(7, hy + 12, 6, 1, sombra(PELE));   // o queixo comprido
-        if (!pisca) { rr(7, hy + 7, 2, 1, sombra(PELE)); rr(11, hy + 7, 2, 1, sombra(PELE)); }   // olheiras
+        if (!pisca && !olho_baixo()) { rr(7, hy + 7, 2, 1, sombra(PELE)); rr(11, hy + 7, 2, 1, sombra(PELE)); }   // olheiras (o olhar baixo fica no lugar delas)
         rp(6, hy + 9, sombra(PELE)); rp(13, hy + 9, sombra(PELE));   // as macas fundas
         rr(4, hy - 1, 12, 1, CART); rr(6, hy - 6, 8, 5, CART);  // a cartola
         rr(6, hy - 2, 8, 1, RGB(110, 30, 40)); rr(7, hy - 6, 1, 4, luz(CART));
@@ -444,6 +561,17 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
             rr(6, hy + 10, 8, 1, RUBI); rp(5, hy + 9, RUBI); rp(14, hy + 9, RUBI); rr(8, hy + 10, 4, 1, C_BRANCO);
         }
         rr(5, hy - 1, 5, 2, ROXO); rr(10, hy - 1, 5, 2, VERDE); // o chapeu de duas cores
+        if (retrato_vencido) {
+            // Vencido: as pontas do chapeu murcham (caem junto do rosto, os
+            // guizos parados), a maquiagem escorre dos olhos e o sorriso
+            // pintado borra para baixo.
+            rr(3, hy - 2, 3, 2, ROXO); rr(2, hy, 2, 5, ROXO); rr(14, hy - 2, 3, 2, VERDE); rr(16, hy, 2, 5, VERDE);
+            rp(3, hy - 2, luz(ROXO)); rp(15, hy - 2, luz(VERDE));
+            rr(2, hy + 5, 2, 2, C_OURO); rr(16, hy + 5, 2, 2, C_OURO);
+            rp(7, hy + 8, ROXO); rp(7, hy + 9, sombra(ROXO)); rp(12, hy + 8, ROXO); rp(12, hy + 9, sombra(ROXO)); rp(12, hy + 10, sombra(ROXO));
+            if (!boca) { rr(7, hy + 10, 6, 1, RUBI); rp(6, hy + 11, RUBI); rp(13, hy + 11, RUBI); rp(13, hy + 10, sombra(RUBI)); rp(8, hy + 11, sombra(RUBI)); }
+            break;
+        }
         rr(3, hy - 3, 4, 2, ROXO); rr(1, hy - 2, 2, 3, ROXO); rr(13, hy - 3, 4, 2, VERDE); rr(17, hy - 2, 2, 3, VERDE);
         rr(4, hy - 3, 2, 1, luz(ROXO)); rr(14, hy - 3, 2, 1, luz(VERDE));
         int bal = (int)(t / 0.45f) % 2;                         // os guizos balancando
@@ -868,23 +996,67 @@ static void retrato(int x, int y, int esc, int perso, float t, bool falando, int
 // um pouco do tamanho) e sai encolhendo de volta para o bico. O tamanho vem
 // da fala inteira; o texto, do que ja foi dito.
 #define BALAO_BICO 6
-static void balao_em(int tx, int ty, const char *s, const char *dito, float q);
-static void desenha_balao(int tx, int ty, const char *s, const char *dito)
+#define BALAO_LINHAS 3
+// Com balao_x_max > 0 o balao tem uma coluna que nao passa (o do oponente:
+// o comeco da fila dele): primeiro escorrega para a esquerda (ate
+// balao_x_min; o bico fica no lugar) e, se ainda nao couber, a fala quebra
+// nas palavras, em ate BALAO_LINHAS linhas.
+static int balao_x_min, balao_x_max;
+typedef struct { int W, H, x, nl, corte[BALAO_LINHAS + 1]; } balao_t;   // o tamanho cheio, onde comeca e onde cada linha comeca na fala
+static int balao_pedaco(const char *s, int de, int ate, char *lin, int cap)
+{
+    int m = ate - de < cap - 1 ? ate - de : cap - 1;
+    if (m < 0) m = 0;
+    memcpy(lin, s + de, (size_t)m);
+    lin[m] = 0;
+    return gfx_largura(lin, fonte_de(false));
+}
+static balao_t balao_mede(int tx, const char *s)
+{
+    int n = (int)strlen(s);
+    balao_t b = { gfx_largura(s, 1) + 16, TXT_H + 8, tx - 8, 1, { 0, n } };
+    if (balao_x_max <= 0 || b.x + b.W <= balao_x_max) return b;
+    int cabe = balao_x_max - balao_x_min - 16, maior = 0;
+    char lin[160];
+    b.nl = 0;
+    for (int i = 0; i < n && b.nl < BALAO_LINHAS; ) {
+        int fim = n, ult = -1;
+        for (int k = i; k <= n; k++) {
+            if (k < n && s[k] != ' ') continue;
+            if (balao_pedaco(s, i, k, lin, sizeof lin) > cabe && ult >= 0 && b.nl < BALAO_LINHAS - 1) { fim = ult; break; }
+            ult = k;
+        }
+        b.corte[b.nl++] = i;
+        int wl = balao_pedaco(s, i, fim, lin, sizeof lin);
+        if (wl > maior) maior = wl;
+        i = fim + 1;
+        b.corte[b.nl] = fim < n ? fim + 1 : n;
+    }
+    b.W = maior + 16;
+    b.H = TXT_H + 8 + (b.nl - 1) * txt_passo();
+    if (b.x + b.W > balao_x_max) b.x = balao_x_max - b.W;
+    if (b.x < balao_x_min) b.x = balao_x_min;
+    return b;
+}
+static float balao_q(void)                            // o pulinho de entrar e o encolher de sair
 {
     float e = fala_dur - t_fala, q = 1;               // ha quanto tempo saiu
     if (e < 0.2f) q = sai_mola(e / 0.2f);
     if (t_fala < 0.14f) q = t_fala / 0.14f;
-    balao_em(tx, ty, s, dito, q);
+    return q;
 }
-// O balao no tamanho q (0..1, o pulinho de entrar e o encolher de sair).
+static void balao_em(int tx, int ty, const char *s, const char *dito, float q);
+static void desenha_balao(int tx, int ty, const char *s, const char *dito) { balao_em(tx, ty, s, dito, balao_q()); }
+// O balao no tamanho q (0..1).
 static void balao_em(int tx, int ty, const char *s, const char *dito, float q)
 {
     if (q < 0.15f) return;
-    int W = gfx_largura(s, 1) + 16, H = TXT_H + 8;
+    balao_t b = balao_mede(tx, s);
+    int W = b.W, H = b.H;
     int w = (int)(W * q + 0.5f), h = (int)(H * q + 0.5f);
     if (w < 12) w = 12;
     if (h < 8) h = 8;
-    int x = tx - 8 - (int)((W - w) * 0.1f), y = ty + BALAO_BICO;   // cresce a partir do bico
+    int x = b.x + (int)((tx - 8 - b.x) * (1 - q)) - (int)((W - w) * 0.1f), y = ty + BALAO_BICO;   // cresce a partir do bico
     if (x + w > GFX_W - 6) x = GFX_W - 6 - w;
     ui_sombra(x, y, w, h);
     gfx_rect(x + 2, y + 1, w - 4, h - 2, C_MARFIM);                 // o miolo, de cantos redondos
@@ -904,7 +1076,14 @@ static void balao_em(int tx, int ty, const char *s, const char *dito, float q)
         gfx_pixel(tx + (larg > 0 ? larg : 0), y - j, C_BARRA);
     }
     gfx_rect(tx, y, BALAO_BICO, 1, C_MARFIM);                      // abre a beira onde o bico encosta
-    if (q > 0.95f) txt(x + 8, y + 3, dito, C_EBANO, false);
+    if (q <= 0.95f) return;
+    if (b.nl == 1) { txt(x + 8, y + 3, dito, C_EBANO, false); return; }
+    int nd = (int)strlen(dito);                                   // o que ja foi dito, linha a linha
+    char lin[160];
+    for (int l = 0; l < b.nl && b.corte[l] < nd; l++) {
+        balao_pedaco(dito, b.corte[l], b.corte[l + 1] < nd ? b.corte[l + 1] : nd, lin, sizeof lin);
+        txt(x + 8, y + 3 + l * txt_passo(), lin, C_EBANO, false);
+    }
 }
 
 // Na faixa: o retrato inteiro num porta-retrato de latao pendurado na borda
@@ -913,20 +1092,63 @@ static void balao_em(int tx, int ty, const char *s, const char *dito, float q)
 // nome comeca.
 #define PR_W (RT_W * 2 + 6)
 #define PR_H (RT_H * 2 + 6)
+static int retrato_dois(int j);          // desafio/telas.inc: o rosto de cada um com dois na mesma mesa (-1: nenhum)
+static int moldura_da_faixa(int j);      // desafio/telas.inc: a moldura do perfil que joga na faixa j (0: a de sempre)
+static void moldura_aro(int m, int x, int y, int w, int h, bool apagada);   // desafio/molduras.inc
+// O visitante (dois na mesma mesa, sem perfil): so a silhueta escura da
+// cabeca e dos ombros, um tom acima do fundo, com o contorno dos retratos.
+static void silhueta_visitante(int x, int y, int esc)
+{
+    static const struct { int8_t x, y, w, h; } P[] = {      // em pontos do retrato (RT_W x RT_H)
+        { 8, 5, 6, 1 }, { 7, 6, 8, 7 }, { 8, 13, 6, 1 },     // a cabeca
+        { 9, 14, 4, 2 },                                     // o pescoco
+        { 5, 16, 12, 1 }, { 4, 17, 14, 1 }, { 3, 18, 16, 9 },   // os ombros e o peito
+    };
+    for (int passo = 0; passo < 2; passo++)                 // o contorno, depois o corpo escuro
+        for (unsigned i = 0; i < sizeof P / sizeof P[0]; i++) {
+            int e = passo ? 0 : 1, h = P[i].y + P[i].h + e > RT_H ? RT_H - P[i].y + e : P[i].h + 2 * e;
+            gfx_rect(x + (P[i].x - e) * esc, y + (P[i].y - e) * esc, (P[i].w + 2 * e) * esc, h * esc, passo ? C_EBANO : C_BARRA);
+        }
+    gfx_rect(x + 8 * esc, y + 6 * esc, 2 * esc, esc, C_EBANO_B);     // um fio de luz na cabeca e no ombro
+    gfx_rect(x + 4 * esc, y + 18 * esc, 3 * esc, esc, C_EBANO_B);
+}
+static bool retrato_faixa_mede;          // retrato_faixa so devolve onde o nome comeca, sem desenhar
 static int retrato_faixa(int j, int x, int y0)
 {
-    int perso = j == 1 ? fala_perso : avatar_retrato();
-    if (perso < 0 || (j == 1 && fase == F_FIM)) return x + 12;   // no fim da partida, o oponente desce para a mesa (grande)
+    // Com dois na mesma mesa, cada faixa tem o rosto de quem joga nela (o
+    // avatar do perfil, ou a silhueta do visitante), na moldura da cor do jogador.
+    bool dois = modo == M_DOIS, cima = dois ? j != baixo : j == 1;
+    int perso = dois ? retrato_dois(j) : j == 1 ? fala_perso : avatar_retrato();
+    if (!dois && (perso < 0 || (j == 1 && fase == F_FIM))) return x + 12;   // no fim da partida, o oponente desce para a mesa (grande)
     int esc = 2, w = RT_W * esc, h = RT_H * esc;
-    int fy = j == 1 ? 2 : GFX_H - 2 - PR_H, px = x, py = fy + 3;
+    if (retrato_faixa_mede) return x + w + 9;                 // so o lugar: o desenho vem depois (quadro.inc)
+    int fy = cima ? 2 : GFX_H - 2 - PR_H, px = x, py = fy + 3;
     uint16_t r[4];
-    ui_rampa(j == 1 && perso_chefe(perso) ? C_OURO : C_LATAO, false, r);
+    ui_rampa(dois ? J[j].cor : j == 1 && perso_chefe(perso) ? C_OURO : C_LATAO, false, r);
+    // O chefe virou: a moldura fica vinho ate o fim da partida, com a beira
+    // pulsando devagar.
+    bool virou = !dois && j == 1 && modo == M_DESAFIO && perso == perso_virado && virada_a_vista();
+    if (virou) ui_rampa(C_BRASA, false, r);
     ui_sombra(px - 3, fy, PR_W, PR_H);
     ui_contorno(px - 3, fy, PR_W, PR_H, C_BARRA);
-    ui_aro(px - 2, fy + 1, PR_W - 2, PR_H - 2, 2, r, UI_VIVO);
+    int mol = perso < 0 ? 0 : moldura_da_faixa(j);              // a moldura que o perfil escolheu (o oponente e o visitante, nunca)
+    if (!mol) ui_aro(px - 2, fy + 1, PR_W - 2, PR_H - 2, 2, r, UI_VIVO);
+    if (virou) {                                                // um filete por fora, de brasa a rosa
+        float pu = 0.5f + 0.5f * sinf(t_relogio * 2.6f);
+        uint16_t pc = pu > 0.66f ? C_VINHO_CLR : pu > 0.33f ? C_BRASA : RGB(118, 30, 38);
+        gfx_rect(px - 3, fy - 1, PR_W, 1, pc); gfx_rect(px - 3, fy + PR_H, PR_W, 1, pc);
+        gfx_rect(px - 4, fy, 1, PR_H, pc); gfx_rect(px - 3 + PR_W, fy, 1, PR_H, pc);
+    }
     gfx_rect(px, py, w, h, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
-    retrato(px, py, esc, perso, t_fase + perso * 1.3f, j == 1 && fala_digitando(), 0, RT_H);
-    if (j == 1) dica_zona(px, py, w, h, DICA_TRUNFO, fala_perso);
+    if (perso < 0) silhueta_visitante(px, py, esc);
+    else if (!dois && j == 1 && t_entrada > 0) { }             // ele ainda esta chegando (colecao.inc)
+    else {
+        olhar_na_faixa = !dois && j == 1;                       // so este retrato olha em volta (o do oponente, na faixa)
+        retrato(px, py, esc, perso, t_fase + perso * 1.3f, !dois && j == 1 && fala_digitando(), 0, RT_H);
+        olhar_na_faixa = false;
+    }
+    if (mol) moldura_aro(mol, px - 2, fy + 1, PR_W - 2, PR_H - 2, false);   // depois do retrato: os enfeites vao por cima
+    if (!dois && j == 1) dica_zona(px, py, w, h, DICA_TRUNFO, fala_perso);
     return x + w + 9;
 }
 
@@ -956,15 +1178,58 @@ static void trunfo_faixa(int x, int y, int x_max)
     dica_zona(x, y + 4, x_max - x, 14, DICA_TRUNFO, fala_perso);
 }
 
-// O balao do oponente: depois de tudo, por cima da mesa.
+// Os avisos que descem do alto (conquista, bolsa nova) param na faixa de
+// madeira de cima, por cima da rodada: no feltro cairiam em cima dos dados
+// do oponente e do balao dele. Passam do nome e das fichas de quem esta em
+// cima quando cabem. q: 0 (fora da tela) .. 1 (no lugar).
+static void aviso_alto_lugar(int w, int h, float q, int *x, int *y)
+{
+    // Fora da mesa (mapa, loja, fim da run) nao ha faixa de cima: o lugar de
+    // sempre, no meio, logo abaixo do cabecalho.
+    bool na_mesa = fase <= F_FIM || fase == F_JOGA || fase == F_VEREDITO || fase == F_EFEITOS;
+    if (!na_mesa) { *x = GFX_W / 2 - w / 2; *y = -h + (int)((h + FAIXA_H + 6) * q); return; }
+    int yf = (FAIXA_H - h) / 2, xf = GFX_W / 2 - w / 2, x_min = ficha_px[outro(baixo)] + 48;
+    if (yf < 0) yf = 0;
+    if (xf < x_min) xf = x_min;
+    if (xf + w > GFX_W - 6) xf = GFX_W - 6 - w;
+    *x = xf;
+    *y = -h + (int)((h + yf) * q);
+}
+
+// O balao do oponente: depois de tudo, por cima da mesa. Fica na margem
+// esquerda do feltro, antes do primeiro lugar da fila de cima: nunca cobre
+// os dados dele (a fala comprida quebra em linhas).
+#define BALAO_OP_TX (VOLTAR_X0 - 4 + RT_W)    // o bico sai de baixo do porta-retrato de cima, no meio dele
+#define BALAO_OP_TY (2 + PR_H + 1)
+static bool balao_oponente_aberto(void)
+{
+    if (modo != M_DESAFIO || fala_perso < 0 || t_fala <= 0 || !fala_txt[0]) return false;
+    return fase == F_ORDEM || fase == F_JOGA || fase == F_ROLANDO || fase == F_ARRUMA
+        || fase == F_VEREDITO || fase == F_APOSTA || fase == F_EFEITOS || fase == F_RESULTADO;
+}
+static void balao_oponente_lugar(void)
+{
+    balao_x_min = MESA_X0 + 8;
+    balao_x_max = SLOT_X(0) - R_DADO - 10;
+}
+// Ate onde o balao do oponente desce agora (0: fechado): o registro do fim
+// da rodada, que fica na mesma margem, comeca abaixo dele.
+static int balao_oponente_fundo(void)
+{
+    if (!balao_oponente_aberto()) return 0;
+    float q = balao_q();
+    if (q < 0.15f) return 0;
+    balao_oponente_lugar();
+    balao_t b = balao_mede(BALAO_OP_TX, fala_txt);
+    balao_x_max = 0;
+    return BALAO_OP_TY + BALAO_BICO + (int)(b.H * (q > 1 ? 1 : q) + 0.5f);
+}
 static void balao_oponente(void)
 {
-    if (modo != M_DESAFIO || fala_perso < 0 || t_fala <= 0 || !fala_txt[0]) return;
-    bool partida = fase == F_ORDEM || fase == F_JOGA || fase == F_ROLANDO || fase == F_ARRUMA
-                || fase == F_VEREDITO || fase == F_APOSTA || fase == F_EFEITOS || fase == F_RESULTADO;
-    if (!partida) return;
-    // O bico sai de baixo do porta-retrato de cima, no meio dele.
-    desenha_balao(VOLTAR_X0 - 4 + RT_W, 2 + PR_H + 1, fala_txt, fala_dita_txt());
+    if (!balao_oponente_aberto()) return;
+    balao_oponente_lugar();
+    desenha_balao(BALAO_OP_TX, BALAO_OP_TY, fala_txt, fala_dita_txt());
+    balao_x_max = 0;
 }
 
 

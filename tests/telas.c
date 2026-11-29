@@ -105,6 +105,12 @@ static void tela(const char *nome)
     if (fotos) foto(nome);
 }
 
+// A janela de mentira, para o painel de opcoes sair com todas as linhas.
+static bool j_cheia(void) { return false; }
+static void j_alterna(void) {}
+static int  j_mesa(void) { return 100; }
+static void j_muda(int d) { (void)d; }
+
 // O passeio: as mesmas telas, sempre na mesma ordem e no mesmo instante.
 static void passeio(void)
 {
@@ -117,11 +123,13 @@ static void passeio(void)
     // As conquistas: quase todas feitas (os avisos nao entram nas fotos); umas
     // fechadas e uns contadores no meio, para a aba Conquistas no fim.
     perfis[0].conq = ~0ull & ~(1ull << CQ_AGNUS | 1ull << CQ_MISTERIOSO | 1ull << CQ_GATUNO | 1ull << CQ_CAMALEAO
-                               | 1ull << CQ_AMPULHETA | 1ull << CQ_FIGURINHA | 1ull << CQ_JACKPOT);
+                               | 1ull << CQ_AMPULHETA | 1ull << CQ_FIGURINHA | 1ull << CQ_JACKPOT | 1ull << CQ_EPIDEMIA);
     perfis[0].cq_encontro[2] = 2; perfis[0].cq_rodadas = 120; perfis[0].cq_colados = 7; perfis[0].cq_oponentes = 0x5A5;
 
     fase = F_ABERTURA; menu_tela = MT_PRINCIPAL; t_fase = 0; menu_cur = 0; passa(150); tela("menu");
+    dado_janela(&(dado_janela_t){ j_cheia, j_alterna, j_mesa, j_muda });
     som_abre(); passa(30); tela("painel_som"); som_aberto = false;
+    dado_janela(NULL);
     menu_tela = MT_DESAFIO; t_fase = 0; passa(60); tela("menu_desafio");
     des_abre_perfis(); passa(40); tela("perfis");
     dif_cur = 2; fase = F_RDIFIC; t_fase = 0; passa(40); tela("dificuldade");
@@ -172,6 +180,11 @@ static void passeio(void)
     bs_cur = B_PRESENTE; passa(90); tela("bolsas_novas");
     // E a aba Conquistas da Colecao: abertas, fechadas, contadores e as bolsas.
     t_fase = 0; fase = F_CATALOGO; cat_sec = 3; cat_cq = 0; passa(40); tela("conquistas");
+    // E a escolha dos perfis do modo 2 jogadores: a vez do JOGADOR 2, com o
+    // perfil do 1 apagado, o visitante em silhueta e os dois lugares embaixo.
+    snprintf(perfis[1].nome, sizeof perfis[1].nome, "ANA"); perfis[1].avatar = AV_BLUE;
+    salva_apaga("dois");
+    dois_abre(); passa(20); manda_tecla(KEY_ENTER); manda_tecla(KEY_RIGHT); passa(40); tela("dois_escolha");
 }
 
 static int hex(int c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }

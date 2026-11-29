@@ -37,6 +37,12 @@
 #include <stdio.h>
 #include <time.h>
 #include "../src/games/dado.c"
+// As bolsas que a varredura sorteia: as de antes do Saco de Lixo (ele nao tem
+// regra na mesa; sortea-lo mudaria a sequencia e a impressao sem regra nova).
+// Uma bolsa nova pede a decisao: entra no sorteio (e a impressao e gravada de
+// novo) ou fica de fora, como o Saco de Lixo.
+#define BOLSAS_VARRIDAS B_LIXO
+_Static_assert(B_N == B_LIXO + 1, "bolsa nova: decida se entra em BOLSAS_VARRIDAS");
 
 static uint16_t fb[GFX_W * GFX_H];
 uint16_t *display_fb(void) { return fb; }
@@ -517,7 +523,7 @@ static void monta_mesa(void)
             if (vp(40)) { int a = vn(A_N); amul[1] |= AM_BIT(a); op_amul_extra = a; }
         }
         if (vp(35)) reg_op = (uint8_t)(1 + vn(REG_DUENDE));
-        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(B_N));
+        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(BOLSAS_VARRIDAS));
         run.dificuldade = (uint8_t)vn(N_NIVEIS + 1);
         fala_perso = vn(N_PERSO);
         if (reg_op == REG_MALUCO) maluco_lado = (int8_t)(vp(50) ? 2 : -1);
@@ -787,6 +793,13 @@ static void chega_na_fila(void)
     am_disparou = 0;
     pousa(j, k, rola);
     adesivos_pousou(j, k);
+    {   // o "?" depois do Oculto: so muda o aviso, e a mesa volta como estava
+        static fila_t f0[2];
+        memcpy(f0, F, sizeof F);
+        amul_t d0 = am_disparou;
+        veredito_incerto(j);
+        CONFERE(!memcmp(f0, F, sizeof F) && d0 == am_disparou, "veredito_incerto mexeu na mesa");
+    }
     if (F[j].tipo[k] == D_ACUMULADOR && F[j].est[k] == V_VALIDO && F[j].idx[k] >= 0
         && F[j].idx[k] < J[j].n_col && J[j].col[F[j].idx[k]].fixo < ACUM_MAX)
         J[j].col[F[j].idx[k]].fixo++;
@@ -920,6 +933,7 @@ static void confere_eventos(void)
                    || e->tipo == EV_ROUBA || e->tipo == EV_COME;
         if (usa_de) CONFERE(e->de_k < F[e->de_j].lancados, "evento %d (tipo %d, '%s'): o dado de origem e %d", i, e->tipo, e->txt, e->de_k);
         CONFERE(e->txt[0] && memchr(e->txt, 0, sizeof e->txt), "evento %d (tipo %d) sem texto ou sem fim", i, e->tipo);
+        CONFERE(strlen(e->txt) < sizeof e->txt - 1, "evento %d (tipo %d) com o aviso cortado: %s", i, e->tipo, e->txt);
         CONFERE(e->ad < AD_N, "evento %d com adesivo %d", i, e->ad);
         CONFERE(!(e->mascara >> N_FILA) && !(e->bloqueado >> N_FILA), "evento %d (tipo %d): mascara %d, bloqueado %d", i, e->tipo,
                 e->mascara, e->bloqueado);

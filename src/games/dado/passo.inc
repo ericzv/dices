@@ -6,19 +6,22 @@ static bool menu_sem_partida(void)
 {
     return fase == F_ABERTURA || fase == F_CATALOGO || fase == F_TUTORIAL || fase == F_ONLINE
         || fase == F_PERFIS || fase == F_PCRIA || fase == F_RDIFIC || fase == F_HIST || fase == F_ESTILO
-        || fase == F_RBOLSAS;
+        || fase == F_RBOLSAS || fase == F_DOIS;
 }
 
 static void menu_passo(float dt);        // as fichas do menu (menus.inc)
+static float fim_letreiro_t(void);       // desafio/desenho.inc: quando o DERROTA acaba de assentar
 static void foto_clique(float antes, float agora);
 static void poeira_passo(float dt);       // o pouso: a poeira e o achatado (mesa.inc)
 static bool som_passo(float dt_real);     // o painel do som e a trilha na cadeia (painel_som.inc)
 static bool ctrl_passo(float dt_real);    // o quadro dos controles (painel_controles.inc)
+static void tempo_passo(float dt_real);   // o tempo de jogo de cada perfil (desafio/perfis.inc)
 
 void dado_passo(float dt)
 {
     float dt_real = dt;                  // baloes e avisos: no tempo de quem le
     t_relogio = fmodf(t_relogio + dt_real, 1000.0f);
+    tempo_passo(dt_real);
     if (t_trans >= 0) t_trans += dt_real;            // a transicao entre telas (quadro.inc)
     t_detalhe += dt_real;
     bool som_espera = som_passo(dt_real);
@@ -26,6 +29,7 @@ void dado_passo(float dt)
     if (t_aperto > 0) t_aperto -= dt_real;
     if (t_devolve >= 0 && (t_devolve += dt) > DEVOLVE_T + 0.07f * N_FILA) t_devolve = -1;
     float vel = modo != M_ONLINE && !menu_sem_partida() ? VEL_FATOR[velocidade] : 1;
+    if (fase == F_CREDITOS) vel = 1;     // os creditos sobem no tempo de quem le, em qualquer velocidade
     dt *= vel;
     if (bolsa_pop >= 0) {                // o pop-up da bolsa: fora do online, a partida espera
         t_bolsa_pop += dt_real;
@@ -41,8 +45,17 @@ void dado_passo(float dt)
     if (t_aviso_salvo > 0) t_aviso_salvo -= dt_real;
     if (t_aviso_adesivo > 0) t_aviso_adesivo -= dt_real;
     if (t_px_pulso >= 0 && (t_px_pulso += dt_real) > PX_PULSO_T) t_px_pulso = -1;
-    if (t_aviso_entrada > 0) t_aviso_entrada -= dt_real;
-    if (t_sua_vez > 0) t_sua_vez -= dt_real;
+    bool cena_chefe = t_virada > 0 || t_entrada > 0;   // (a cena do chefe na frente da mesa: os avisos dela esperam)
+    if (t_aviso_rodada > 0 && !cena_chefe) t_aviso_rodada -= dt_real;
+    if (t_aviso_entrada > 0 && !cena_chefe) t_aviso_entrada -= dt_real;
+    if (t_sua_vez > 0 && !cena_chefe) t_sua_vez -= dt_real;
+    if (fase == F_FIM) {
+        // O fim de uma partida perdida (ou empatada) da run: quando a ultima
+        // letra do letreiro assenta, a mesa treme (desafio/desenho.inc).
+        float antes = t_fim_partida;
+        t_fim_partida += dt_real;
+        if (modo == M_DESAFIO && venc_partida != 0 && antes < fim_letreiro_t() && t_fim_partida >= fim_letreiro_t()) treme(2, 0.22f);
+    }
     for (int j = 0; j < 2; j++) if (t_humor_pisca[j] > 0) t_humor_pisca[j] -= dt_real;
     if (t_fantasma > 0) t_fantasma -= dt_real;
     {
@@ -60,6 +73,10 @@ void dado_passo(float dt)
         if (motor != elev_motor) { elev_motor = motor; som_motor(motor); }
     }
     if (t_virada > 0) { t_virada -= dt_real; return; }   // o anuncio da virada para a mesa
+    if (t_entrada > 0) {                 // e a entrada do oponente (a apresentacao do chefe), depois da troca de tela
+        if (t_trans < 0 || t_trans > 1) t_entrada -= dt_real;   // (a troca de tela so anda com o desenho: nunca prende)
+        return;
+    }
     if (t_misterio > 0) {                // o Dado Misterioso: a pedra se parte, depois a mesa para
         float antes = t_misterio;
         t_misterio += dt_real;
@@ -82,7 +99,8 @@ void dado_passo(float dt)
     des_contadores_passo(dt, dt_real);
     bolsas_passo(dt_real);
     if (t_anuncio > 0) t_anuncio -= dt;
-    for (int j = 0; j < 2; j++) if (t_lance[j] > 0) t_lance[j] -= dt_real;
+    for (int j = 0; j < 2; j++)                       // a etiqueta do lance fica enquanto a aposta durar
+        if (t_lance[j] > 0 && !(fase == F_APOSTA && t_lance[j] <= LANCE_FICA)) t_lance[j] -= dt_real;
     flutua_passo(dt);
     poeira_passo(dt);
     evento_no_meio(t_antes, t_fase);
@@ -91,7 +109,12 @@ void dado_passo(float dt)
     pouso_passo(dt);                     // o Infectado, o Barro, a Massinha e o Chiclete agindo no pouso
     passo_slot(dt);
     for (int a = 0; a < A_N; a++) if (am_brilho[a] > 0) am_brilho[a] -= dt;
-    if (t_fala > 0) t_fala -= dt_real;
+    if (t_fala > 0) {
+        t_fala -= dt_real;
+        // (o balao nao fecha no meio de um momento grande: a hora da verdade,
+        // o holofote do dado muito bom, o golpe - espera acabar)
+        if (t_fala < 0.2f && !fala_e_curta && (t_hora > 0 || t_vinheta >= 0 || t_congela > 0)) t_fala = 0.2f;
+    }
     if (fala_dita < 60) fala_dita += dt_real;
     if (t_reacao > 0) t_reacao -= dt_real;
     if (t_curta > 0) t_curta -= dt_real;
@@ -179,6 +202,8 @@ void dado_passo(float dt)
             am_disparou = 0;
             pousa(j, k, rola);
             adesivos_pousou(j, k);                // o Infectado, o Barro, a Massinha e o Chiclete agem na hora, mesmo se alguem correr
+            veredito_incerto(j);                  // anulado que o Oculto ainda pode levantar: "?" e nao o X
+            vinheta_pouso(j, k);                  // o dado muito bom: o holofote (hora.inc)
             // O Acumulador que pousou valendo guarda +1 para as proximas vezes.
             if (F[j].tipo[k] == D_ACUMULADOR && F[j].est[k] == V_VALIDO && F[j].idx[k] >= 0
                 && F[j].idx[k] < J[j].n_col && J[j].col[F[j].idx[k]].fixo < ACUM_MAX)
@@ -195,7 +220,7 @@ void dado_passo(float dt)
             else if (vidro_quebra(j, k)) {
                 som_toca(SOM_VIDRO);
                 solta_cacos(SLOT_X(k), zona(j));
-            } else if (ver_tipo == 0) {             // valendo: uma nota acima a cada posicao
+            } else if (ver_tipo == 0 || ver_tipo == 5) {   // valendo (ou esperando o Oculto): uma nota acima a cada posicao
                 static const int SOM_POS[N_FILA] = { SOM_VALIDO, SOM_VALIDO2, SOM_VALIDO3, SOM_VALIDO4, SOM_VALIDO4 };
                 som_toca(SOM_POS[k < N_FILA ? k : N_FILA - 1]);
                 px_pulsa(SLOT_X(k), zona(j));          // o modo Pixel: a luz pulsa embaixo dele
@@ -220,7 +245,8 @@ void dado_passo(float dt)
         // Na vez da IA o veredito passa mais rapido (menos no ultimo dado).
         bool ia_v = (cpu >> vez & 1) && F[vez].lancados < F[vez].n;
         if (t_fase > (ver_tipo == 0 ? (ia_v ? 0.35f : 0.6f) : (ia_v ? 0.8f : 1.3f)) + (hora ? 0.35f : 0)
-                     + (vence_j == vez ? 0.5f : 0) && !cosmo_segura() && !n_pouso) {
+                     + (vence_j == vez ? 0.5f : 0) && !cosmo_segura() && !n_pouso
+            && t_vinheta < 0) {                   // (o holofote do dado muito bom: a luz volta antes)
             if (F[vez].lancados >= F[vez].n || vence_j == vez) termina_turno();
             else { cursor = 0; fase = F_JOGA; }
         }

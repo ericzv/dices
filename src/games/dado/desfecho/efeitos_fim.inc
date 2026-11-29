@@ -11,7 +11,8 @@
 // ===========================================================================
 
 // Pontos de uma fila dados o estado, os bonus e os multiplicadores do fim.
-// Multiplicadores se SOMAM (x2, x3, x2 = x7) e valem sobre valor + bonus.
+// Multiplicadores se somam pelo que passa de x1: x2 e x2 dao x3 (10 vira 30:
+// 10 + 10 + 10), x2 e x3 dao x4. Valem sobre valor + bonus.
 static int pontos_fila(int j, const uint8_t *est, const int8_t *bonus, const int8_t *mult)
 {
     int t = -lapis_pena(j);                      // o Estojo de Lapis: a rodada comeca com -4
@@ -26,11 +27,11 @@ static int pontos_fila(int j, const uint8_t *est, const int8_t *bonus, const int
 }
 
 // De onde vem cada multiplicador, para o texto do evento: "Dobro x2 no 5 ·
-// Fartura x2 nos 1 e 2: 13 vira 25". curto: so os nomes ("Dobro, Fartura").
+// Fartura x2 nos 1 e 2: 8 vira 16". curto: so os nomes ("Dobro, Fartura").
 enum { MULT_DOBRO, MULT_FARTURA, MULT_VIUVA, MULT_AZARAO, MULT_ESPERANCA, MULT_SACRIFICIO, MULT_BARAO,
        MULT_PIRAMIDE, MULT_ABRE_ALAS, MULT_PATINHOS, MULT_PISCA, MULT_N };
-// Cada multiplicador: o nome no texto (NULL: o nome do Barao, J[1]), quanto
-// ele soma ao multiplicador do dado, se o texto fala so dele mesmo (sem "no
+// Cada multiplicador: o nome no texto (NULL: o nome do Barao, J[1]), o fator
+// (o que passa de x1 se soma ao do dado), se o texto fala so dele mesmo (sem "no
 // 5") e o amuleto que acende (-1: nenhum).
 static const struct { const char *nome; uint8_t fator; bool so_ele; int8_t am; } MULTIPLICA[MULT_N] = {
     [MULT_DOBRO]      = { "Dobro",         2, false, -1 },
@@ -45,23 +46,38 @@ static const struct { const char *nome; uint8_t fator; bool so_ele; int8_t am; }
     [MULT_PATINHOS]   = { "Três Patinhos", 3, true,  -1 },
     [MULT_PISCA]      = { "Pisca-pisca",   2, true,  -1 },
 };
-// O multiplicador q, vezes (as Farturas, os Sacrificios), no dado do bit.
+// Soma um xf ao multiplicador m de um dado (0: ainda x1): so o que passa de
+// x1 entra - x2 num x2 da x3, nao x4.
+static void mult_soma(int8_t *m, int f) { *m = (int8_t)((*m > 0 ? *m : 1) + f - 1); }
+// O multiplicador q, vezes (as Farturas, os Sacrificios), no dado do bit: m
+// junta o que cada um passa de x1.
 static void mult_poe(int *m, uint8_t *de, int q, uint8_t bit, int vezes)
 {
-    *m += MULTIPLICA[q].fator * vezes;
+    *m += (MULTIPLICA[q].fator - 1) * vezes;
     de[q] |= bit;
 }
+// curto: so os nomes, e o que nao couber em n vira " e mais 2".
 static void texto_mult(char *s, size_t n, int j, const uint8_t *de, int n_far, bool curto)
 {
     size_t p = 0;
+    int resto = 0;
+    for (int q = 0; q < MULT_N; q++) resto += de[q] != 0;
     s[0] = 0;
     for (int q = 0; q < MULT_N && p < n; q++) {
         if (!de[q]) continue;
+        if (curto) {                                // " e mais 10" cabe depois deste, se vier outro
+            const char *nome = MULTIPLICA[q].nome ? MULTIPLICA[q].nome : J[1].nome;
+            if (p + (p ? 2 : 0) + strlen(nome) + (resto > 1 ? 10 : 0) >= n) {
+                snprintf(s + p, n - p, " e mais %d", resto);
+                return;
+            }
+        }
+        resto--;
         if (p) p += (size_t)snprintf(s + p, n - p, curto ? ", " : " · ");
         if (p >= n) break;
         p += (size_t)snprintf(s + p, n - p, "%s", MULTIPLICA[q].nome ? MULTIPLICA[q].nome : J[1].nome);
         if (curto || p >= n) continue;
-        p += (size_t)snprintf(s + p, n - p, " x%d", MULTIPLICA[q].fator * (q == MULT_FARTURA ? n_far : 1));
+        p += (size_t)snprintf(s + p, n - p, " x%d", 1 + (MULTIPLICA[q].fator - 1) * (q == MULT_FARTURA ? n_far : 1));
         if (MULTIPLICA[q].so_ele || p >= n) continue;   // ele mesmo
         int vals[N_FILA], nv = 0;
         for (int k = 0; k < N_FILA; k++) if (de[q] >> k & 1) vals[nv++] = F[j].valor[k];
@@ -69,6 +85,30 @@ static void texto_mult(char *s, size_t n, int j, const uint8_t *de, int n_far, b
         for (int i = 0; i < nv && p < n; i++)
             p += (size_t)snprintf(s + p, n - p, i == 0 ? " %d" : (i == nv - 1 ? " e %d" : ", %d"), vals[i]);
     }
+}
+
+// O fim do texto de um multiplicador que somou com outro (os dados de
+// 'passou'): " (fica x3)" se todos os da mascara ficam iguais, ou " (o 4 fica
+// x3)" para cada um que passou do que o texto ja diz. Vazio se nenhum passou.
+static void texto_fica(char *s, size_t n, int j, const int8_t *mult, uint8_t mask, uint8_t passou)
+{
+    s[0] = 0;
+    if (!passou) return;
+    int x = -1;
+    bool iguais = true;
+    for (int k = 0; k < N_FILA; k++) {
+        if (!(mask >> k & 1)) continue;
+        int m = mult[k] > 0 ? mult[k] : 1;
+        if (x >= 0 && m != x) iguais = false;
+        x = m;
+    }
+    if (passou == mask && iguais) { snprintf(s, n, " (fica x%d)", x); return; }
+    size_t p = (size_t)snprintf(s, n, " (");
+    int c = 0;
+    for (int k = 0; k < N_FILA && p < n; k++)
+        if (passou >> k & 1) p += (size_t)snprintf(s + p, n - p, "%so %d fica x%d", c++ ? ", " : "", F[j].valor[k], mult[k] > 0 ? mult[k] : 1);
+    if (p < n) p += (size_t)snprintf(s + p, n - p, ")");
+    if (p >= n) s[0] = 0;                        // nao coube: sem o "(fica ...)", nunca cortado
 }
 
 // A Ampulheta: +1 a cada 3 rodadas ja jogadas, ate +4.
@@ -313,8 +353,8 @@ static void fim_mult(desfecho_t *d, int j, bool gera, int n_far, int valendo)
             && f->valor[k - 1] <= 3) mult_poe(&m, de, MULT_DOBRO, bit, 1);
         if (n_far && f->valor[k] <= 2) mult_poe(&m, de, MULT_FARTURA, bit, n_far);
         if (TIPO[tipo_de(j, k)].efeito == EF_VIUVA && valendo == 1) mult_poe(&m, de, MULT_VIUVA, bit, 1);
-        if (TIPO[tipo_de(j, k)].efeito == EF_AZARAO && fichas_ini[j] < fichas_ini[outro(j)])
-            mult_poe(&m, de, MULT_AZARAO, bit, 1);       // comecou a rodada atras em fichas
+        if (TIPO[tipo_de(j, k)].efeito == EF_AZARAO && J[j].perdeu_ultima)
+            mult_poe(&m, de, MULT_AZARAO, bit, 1);       // perdeu (ou correu d)a rodada anterior
         if (TIPO[tipo_de(j, k)].efeito == EF_ESPERANCA && fichas_ini[j] <= ESPERANCA_FICHAS)
             mult_poe(&m, de, MULT_ESPERANCA, bit, 1);    // comecou a rodada com ESPERANCA_FICHAS fichas ou menos
         if (sac[k]) mult_poe(&m, de, MULT_SACRIFICIO, bit, sac[k]);
@@ -327,16 +367,38 @@ static void fim_mult(desfecho_t *d, int j, bool gera, int n_far, int valendo)
         // Pisca-pisca aceso: x2 nele mesmo.
         if (TIPO[tipo_de(j, k)].efeito == EF_PISCA && pisca_aceso(fixo_de(j, k))) mult_poe(&m, de, MULT_PISCA, bit, 1);
         if (k == 0 && tem_am(j, A_ABRE_ALAS)) mult_poe(&m, de, MULT_ABRE_ALAS, bit, 1);
-        // Somam aos que ja havia (a Saideira passa uma segunda vez: x2 de novo e x4).
-        if (m) { d->mult[j][k] = (int8_t)(d->mult[j][k] + m); mask |= 1 << k; }
+        // Somam aos que ja havia, pelo que passa de x1 (a Saideira passa uma
+        // segunda vez: o x2 de novo da x3).
+        if (m) { d->mult[j][k] = (int8_t)((d->mult[j][k] > 0 ? d->mult[j][k] : 1) + m); mask |= 1 << k; }
     }
     if (mask && gera) {
         int antes = pontos_fila(j, d->est[j], d->bonus[j], mult0);
         int depois = pontos_fila(j, d->est[j], d->bonus[j], d->mult[j]);
-        char quem[64];
+        // O dado que ja tinha multiplicador, ou que ganha mais de um aqui: o
+        // texto diz quanto fica, ja somado ("Abre-Alas x2 no 4: 8 vira 12 (fica x3)").
+        uint8_t passou = 0;
+        for (int k = 0; k < N_FILA; k++) {
+            if (!(mask >> k & 1)) continue;
+            int fontes = 0;
+            for (int q = 0; q < MULT_N; q++) fontes += de[q] >> k & 1;
+            if (mult0[k] > 1 || fontes > 1) passou |= (uint8_t)(1 << k);
+        }
+        // O aviso cabe em ev[].txt: ": 14 vira 30" leva ate 16; se nao couber,
+        // so os nomes; se ainda nao couber, sem o "(fica ...)" e de novo com
+        // os detalhes, ou so os nomes (os que passarem viram "e mais 2").
+        char quem[sizeof ev[0].txt], fica[sizeof ev[0].txt];
+        const size_t cabe = sizeof ev[0].txt - 17;
+        texto_fica(fica, sizeof fica, j, d->mult[j], mask, passou);
         texto_mult(quem, sizeof quem, j, de, n_far, false);
-        if (strlen(quem) > 46) texto_mult(quem, sizeof quem, j, de, n_far, true);   // so os nomes
-        evento_t *e = evento(gera, EV_MULT, j, 0xFF, 0, 0, 0, "%s: %d vira %d", quem, antes, depois);
+        if (strlen(quem) + strlen(fica) > cabe) {
+            texto_mult(quem, cabe, j, de, n_far, true);
+            if (strlen(quem) + strlen(fica) > cabe) {
+                fica[0] = 0;
+                texto_mult(quem, sizeof quem, j, de, n_far, false);
+                if (strlen(quem) > cabe) texto_mult(quem, cabe, j, de, n_far, true);
+            }
+        }
+        evento_t *e = evento(gera, EV_MULT, j, 0xFF, 0, 0, 0, "%s: %d vira %d%s", quem, antes, depois, fica);
         if (e) {
             e->mascara = mask;
             memcpy(e->por_dado, d->mult[j], N_FILA);

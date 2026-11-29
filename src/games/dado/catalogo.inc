@@ -114,8 +114,9 @@ static void desenha_cat_conquistas(int i);   // desafio/colecao.inc
 static int  n_cat_conquistas(void);
 static void cadeado(int x, int y, uint16_t c, int e);
 
-// As faixas da colecao: a chave Dados | Amuletos, a contagem e as teclas.
-static void faixas_colecao(int atual, int total)
+// As faixas da colecao: a chave Dados | Amuletos, a contagem, a pagina (com
+// mais de uma: 'por' pecas em cada) e as teclas.
+static void faixas_colecao(int atual, int total, int por)
 {
     faixa_madeira(0);
     int ty = (FAIXA_H - TXT_H) / 2 - 2;
@@ -127,14 +128,26 @@ static void faixas_colecao(int atual, int total)
         zona_clique(x0 + i * w, y0, w, h, NULL, 0, '1' + i);
     }
     char s[32];
+    int pags = (total + por - 1) / por;
     snprintf(s, sizeof s, "%d de %d", atual + 1, total);
-    txt(GFX_W - 18 - gfx_largura(s, 1), ty, s, C_TEXTO_M, false);
+    if (pags > 1) {                               // em duas linhas: a peca e a pagina
+        gfx_texto(GFX_W - 18 - gfx_largura(s, GFX_FINO), 3, s, C_MARFIM_S, GFX_FINO, false);
+        snprintf(s, sizeof s, "página %d de %d", atual / por + 1, pags);
+        int f = fonte_que_cabe(s, GFX_FINO, GFX_W - 18 - (x0 + 4 * w + 8));    // (ate as abas)
+        gfx_texto(GFX_W - 18 - gfx_largura(s, f), 19, s, C_TEXTO_M, f, false);
+    } else txt(GFX_W - 18 - gfx_largura(s, 1), ty, s, C_TEXTO_M, false);
     int yb = GFX_H - FAIXA_H;
     faixa_madeira(yb);
-    teclas_c(GFX_W / 2, yb + (FAIXA_H - TECLA_H) / 2 + 1, cat_sec == 0 ? "setas trocam o dado  ·  TAB troca a seção  ·  ENTER volta"
-             : cat_sec == 1 ? "setas trocam o amuleto  ·  TAB troca a seção  ·  ENTER volta"
-             : cat_sec == 2 ? "setas trocam o adesivo  ·  TAB troca a seção  ·  ENTER volta"
-             : "setas passam a lista  ·  TAB troca a seção  ·  ENTER volta", C_TEXTO_M);
+    // Os lados passam um a um; com mais de uma pagina, cima e baixo pulam a pagina inteira.
+    static const char *const UMA[4] = { "setas trocam o dado  ·  TAB troca a seção  ·  ENTER volta",
+                                        "setas trocam o amuleto  ·  TAB troca a seção  ·  ENTER volta",
+                                        "setas trocam o adesivo  ·  TAB troca a seção  ·  ENTER volta",
+                                        "setas passam a lista  ·  TAB troca a seção  ·  ENTER volta" };
+    static const char *const VARIAS[4] = { "setas trocam o dado  ·  ↑↓ pulam a página  ·  TAB troca a seção  ·  ENTER volta",
+                                           "setas trocam o amuleto  ·  ↑↓ pulam a página  ·  TAB troca a seção  ·  ENTER volta",
+                                           "setas trocam o adesivo  ·  ↑↓ pulam a página  ·  TAB troca a seção  ·  ENTER volta",
+                                           "setas passam a lista  ·  ↑↓ pulam a página  ·  TAB troca a seção  ·  ENTER volta" };
+    teclas_c(GFX_W / 2, yb + (FAIXA_H - TECLA_H) / 2 + 1, (pags > 1 ? VARIAS : UMA)[cat_sec], C_TEXTO_M);
 }
 
 // ---- A vitrine e a fileira ------------------------------------------------
@@ -191,7 +204,8 @@ static void fileira_misterio(int x, int y, bool conquista)
 
 // A fileira embaixo: a pagina de pecas em que esta a da vitrine, a dela com
 // as cantoneiras. As fechadas sao so um "?". O mouse em cima
-// troca a vitrine; a pagina so vira pelas setas (ou na ponta dela).
+// troca a vitrine; a pagina vira pelas setas: os lados na ponta dela, ou cima
+// e baixo, que pulam a pagina inteira (a faixa de cima diz qual e).
 #define FIL_N     15
 #define FIL_PASSO 38
 #define FIL_Y     (MESA_Y1 - 24)
@@ -220,6 +234,10 @@ static int cat_amuleto(int i);               // desafio/colecao.inc
 static int cat_adesivo(int i);
 static bool amuleto_liberado(int a);
 static bool adesivo_aberto(int a);
+static bool item_novo(int k, int id);          // desafio/vistos.inc: o selo "novo"
+static void item_visto(int k, int id);
+static void ponto_novo(int x, int y);
+static void selo_novo_esq(int x, int y);
 static void fileira_colecao(int sec, int atual, int total, int *var)
 {
     int i0 = atual / FIL_N * FIL_N, n = total - i0 < FIL_N ? total - i0 : FIL_N;
@@ -235,23 +253,21 @@ static void fileira_colecao(int sec, int atual, int total, int *var)
             fechado = cat_trava_dado(t, tr, sizeof tr) == 2;
             if (fechado) fileira_misterio(x, y, cq_do_dado(t) >= 0);
             else { peca_t pc = { .tipo = (uint8_t)t }; peca_parada((float)x, (float)y, 11, pc, 0); }
+            if (!fechado && item_novo(0, t)) ponto_novo(x + 12, y - 12);   // 0: VS_DADO
         } else if (sec == FIL_AMULETO) {
             int a = cat_amuleto(i);
             fechado = !amuleto_liberado(a);
             if (fechado) fileira_misterio(x, y, cq_do_amuleto(a) >= 0);
             else desenha_amuleto(x, y, 10, a, false);
+            if (!fechado && item_novo(2, a)) ponto_novo(x + 12, y - 12);   // 2: VS_AMULETO
         } else {
             int a = cat_adesivo(i);
             fechado = !adesivo_aberto(a);
             if (fechado) fileira_misterio(x, y, cq_do_adesivo(a) >= 0);
             else ad_solto_d(x, y, a, ad_estilo == ADE_NOVO ? 2 : 1, 0);   // o recorte pede uns pixels a mais
+            if (!fechado && item_novo(1, a)) ponto_novo(x + 12, y - 12);   // 1: VS_ADESIVO
         }
         zona_clique(x - FIL_PASSO / 2, FIL_Y - 18, FIL_PASSO, 36, var, i, 0);
-    }
-    int pags = (total + FIL_N - 1) / FIL_N, pag = atual / FIL_N;
-    if (pags > 1) {                                   // a pagina: pontinhos na ponta da prateleira
-        int px = x0 + (FIL_N - 1) * FIL_PASSO + 30, py = FIL_Y + 20;
-        for (int k = 0; k < pags; k++) gfx_rect(px - (pags - k) * 5, py, 3, 3, k == pag ? C_OURO : C_FELTRO2);
     }
 }
 
@@ -271,7 +287,7 @@ static void desenha_catalogo(void)
     int tipo = cat_tipo(cat_i);
     const tipo_t *d = &TIPO[tipo];
     char s[32];
-    faixas_colecao(cat_i, n_catalogo());
+    faixas_colecao(cat_i, n_catalogo(), FIL_N);
     char trava[80];
     int st = cat_trava_dado(tipo, trava, sizeof trava);
 
@@ -314,7 +330,9 @@ static void desenha_catalogo(void)
 
     // A direita: nome, lados, raridade e o que ele faz.
     int x = 290;
-    gfx_texto(x, 60, d->nome, cor_dado(tipo), 2, true);
+    int wn = gfx_texto(x, 60, d->nome, cor_dado(tipo), 2, true);
+    item_visto(0, tipo);                                // na vitrine: visto (0: VS_DADO)
+    if (item_novo(0, tipo)) selo_novo_esq(x + wn + 10, 66);
     classe(tipo, s, sizeof s);
     int xt = etiquetas_protecao(etiqueta_caixa(x, 104, s, cor_rar(tipo)), 104, tipo);
     if (so_inicial(tipo)) nota_etiqueta(xt + 2, x + 320, "dado inicial", NULL);
@@ -353,6 +371,41 @@ static int tipo_em_foco(void)
     return -1;
 }
 
+// O motivo do dado apagado, embaixo do dado: em duas linhas centradas; se
+// nem assim couber em max_w (a letra maior), em quantas precisar.
+static void motivo_desligado(int cx, int y, const char *s, uint16_t c, int max_w)
+{
+    const int f = fonte_de(false), passo = txt_passo();
+    char a[200], l[200];
+    int n = (int)strlen(s), pior = 1 << 30;
+    for (int i = 1; i < n && i < (int)sizeof a; i++) {          // a melhor quebra em duas
+        if (s[i] != ' ') continue;
+        snprintf(a, sizeof a, "%.*s", i, s);
+        int la = gfx_largura(a, f), lb = gfx_largura(s + i + 1, f);
+        if ((la > lb ? la : lb) < pior) pior = la > lb ? la : lb;
+    }
+    if (gfx_largura(s, f) <= max_w || pior <= max_w) { txt_c_duas(cx, y, s, c, max_w); return; }
+    int yy = y - passo / 2;
+    const char *p = s;
+    while (*p) {                                                  // palavra a palavra, ate encher a linha
+        int ult = -1;
+        for (int i = 0; p[i] && i < (int)sizeof l - 1; i++) {
+            if (p[i] == ' ' || !p[i + 1]) {
+                int fim = p[i] == ' ' ? i : i + 1;
+                snprintf(l, sizeof l, "%.*s", fim, p);
+                if (ult >= 0 && gfx_largura(l, f) > max_w) break;
+                ult = fim;
+            }
+        }
+        int k = ult < 0 ? (int)strlen(p) : ult;
+        snprintf(l, sizeof l, "%.*s", k, p);
+        gfx_texto(cx - gfx_largura(l, f) / 2, yy, l, c, f, false);
+        yy += passo;
+        p += k;
+        while (*p == ' ') p++;
+    }
+}
+
 // Tecla I: o texto inteiro do dado em foco, por cima da mesa. So olha: a
 // partida fica parada onde estava, e qualquer tecla fecha.
 static void desenha_detalhe(void)
@@ -382,5 +435,12 @@ static void desenha_detalhe(void)
     etiquetas_protecao(x + wn + 12 + wc + 6, y0 + 17, tipo);
     gfx_rect(x, y0 + 44, w - 180, 1, C_FELTRO2);
     quebra_cabe(x, y0 + 54, w - 180, h - 54 - 34, TEXTO_CAT[tipo], C_MARFIM);   // ate o "qualquer tecla fecha"
-    txt_c(GFX_W / 2, y0 + h - 28, "qualquer tecla fecha", C_TEXTO_M, false);
+    // Aberto da mao (ou da sequencia por lancar) sem render agora: por que,
+    // embaixo do dado, como na dica do mouse.
+    const char *desl = (detalhe_fase == F_ORDEM || detalhe_fase == F_JOGA) && vez_daqui() ? poder_desligado(vez, tipo) : NULL;
+    if (desl) {
+        txt_c(cx, y0 + 150, "Poder desativado", C_VINHO_CLR, true);
+        motivo_desligado(cx, y0 + 150 + TXT_H + txt_passo() / 2, desl, C_MARFIM_S, 150);   // em duas, centradas
+    }
+    txt_c(GFX_W / 2, y0 + h - 28, dica_estilo() ? "qualquer botão fecha" : "qualquer tecla fecha", C_TEXTO_M, false);
 }

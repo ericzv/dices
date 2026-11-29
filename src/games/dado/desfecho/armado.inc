@@ -8,6 +8,22 @@
 // Quem chama: a mesa (mesa.inc), a cada quadro.
 // ===========================================================================
 
+// O Carrasco que tirou 1 derruba o dado i do mesmo dono? So os que mostram
+// 1 na mesa e ainda valem: o que rolou 1 e virou outro numero (a Prensa, o
+// Espelho, o Gemeo, o Eco) fica, e o lance escondido do Digital, da Ficha
+// Coringa e do Carrossel nao conta. O firme (nao anulavel, preso pela
+// Ancora) fica.
+static bool carrasco_castiga(int j, int i, uint8_t est)
+{
+    return F[j].valor[i] == 1 && est == V_VALIDO && !firme_sem_capa(j, i);
+}
+// Na mira ao vivo: o Espelho que espera ainda mostra o 1 que rolou, mas vira
+// no fim, antes do castigo; a mira nao promete derruba-lo.
+static bool carrasco_castiga_ao_vivo(int j, int i, uint8_t est)
+{
+    return carrasco_castiga(j, i, est) && !F[j].espera[i];
+}
+
 #define AGNUS_NUMERO 7                 // o Agnus: o numero que ressuscita
 #define AGNUS_RAIO   8                 // e o que anula, com a luz, o maior do oponente (valendo)
 // O evento dele na mesa: a gloria acende sobre o Agnus e, a partir de
@@ -127,7 +143,7 @@ static int poder_armado(int j, int k)
         return 0;
     case EF_HEXA:         return 1;
     case EF_OURICO:       return 1;
-    case EF_AZARAO:       return fichas_ini[j] < fichas_ini[outro(j)];
+    case EF_AZARAO:       return J[j].perdeu_ultima;
     case EF_AMPULHETA:    return ampulheta() > 0;
     case EF_AGIOTA:       return 1;
     case EF_MEDUSA:       return 1;
@@ -197,6 +213,27 @@ static int poder_armado(int j, int k)
     }
 }
 
+// O dado de j que rende pelas fichas do comeco da rodada ou pela rodada de
+// antes (a Riqueza, a Pobreza, o Azarao) e, agora, nao rende: o motivo, para
+// a dica do mouse e o cartao do I; NULL: rende (ou nao depende disso). Na mao
+// ele fica apagado (telas.inc), mas continua jogavel: so pontua o numero.
+static const char *poder_desligado(int j, int tipo)
+{
+    if (tipo < 0 || tipo >= D_N) return NULL;
+    int ef = TIPO[tipo].efeito, eu = fichas_ini[j], ele = fichas_ini[outro(j)];
+    if (ef == EF_FICHAS && eu <= ele)
+        return eu == ele ? "Você e o oponente têm o mesmo número de fichas" : "Você tem menos fichas que o oponente";
+    if (ef == EF_COBRADOR && eu >= ele)
+        return eu == ele ? "Você e o oponente têm o mesmo número de fichas" : "Você tem mais fichas que o oponente";
+    if (ef == EF_AZARAO && !J[j].perdeu_ultima)
+        return rodada <= 1 ? "É a primeira rodada da partida" : "Você não perdeu a rodada anterior";
+    return NULL;
+}
+
+// A vez e de quem joga neste aparelho (nem a maquina nem o rival do online):
+// so para ele o dado apagado e o "Você..." do motivo fazem sentido.
+static bool vez_daqui(void) { return !(cpu >> vez & 1) && !(remoto >> vez & 1); }
+
 // A mira: os dados que os poderes armados agora vao pegar no fim da rodada
 // (anular, roubar ou cortar), pelas mesmas regras de alvo do fim, com a mesa
 // como esta. Uma mascara por jogador (de quem e o dado mirado).
@@ -215,7 +252,10 @@ static void miras_agora(uint8_t mira[2])
             memcpy(est, f->est, N_FILA);
             switch (ef) {
             case EF_CARRASCO:
-                if (f->cru[k] == 1) mira_menores(est, j, 1, -1, &mira[j]);   // o seu menor (ele mesmo, se for)
+                if (f->cru[k] == 1) {            // todos os seus que mostram 1 (ele mesmo incluido)
+                    for (int i = 0; i < f->lancados && i < N_FILA; i++)
+                        if (carrasco_castiga_ao_vivo(j, i, est[i])) mira[j] |= (uint8_t)(1 << i);
+                }
                 else if (v == CARRASCO_ANULA && !couraca) a = alvo_de(F[r].est, r, true, -1);
                 break;
             case EF_INVEJOSO:
@@ -240,7 +280,14 @@ static void miras_agora(uint8_t mira[2])
                 int n = 0;
                 uint8_t er[N_FILA];
                 memcpy(er, F[r].est, N_FILA);
-                for (int i = 0; i < f->lancados && i < N_FILA; i++) n += i != k && f->cru[i] == 1 && f->est[i] == V_VALIDO;
+                // Um Carrasco com 1 antes dele na fila age primeiro: derruba
+                // os 1 (e o proprio Gatuno, se ele tirou 1) antes do roubo.
+                bool carrasco = false;
+                for (int c = 0; c < k; c++)
+                    carrasco |= TIPO[tipo_de(j, c)].efeito == EF_CARRASCO && f->cru[c] == 1 && f->est[c] != V_ROUBADO;
+                if (carrasco && carrasco_castiga_ao_vivo(j, k, f->est[k])) break;
+                for (int i = 0; i < f->lancados && i < N_FILA; i++)
+                    n += i != k && f->cru[i] == 1 && f->est[i] == V_VALIDO && !(carrasco && carrasco_castiga_ao_vivo(j, i, f->est[i]));
                 for (int q = 0; q < n; q++) {
                     int b = desvia_seguranca(er, r, alvo_de(er, r, false, -1));
                     if (b < 0) break;

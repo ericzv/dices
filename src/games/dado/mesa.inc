@@ -2,18 +2,50 @@
 // Desenho da mesa: o lance, as faixas dos jogadores, as filas, os
 // ataques e o pote
 // ===========================================================================
-// O lance de aposta de j (passou, apostou 10...), junto do placar dele: do
-// lado de dentro da mesa, sobe um pouco ao entrar e some no fim.
+// O lance de aposta de j (passou, apostou 10...): uma etiqueta presa na beira
+// de dentro do placar dele, sempre no mesmo lugar - o fundo escuro tingido e
+// o filete na cor do jogador, o desenho do botao que ele apertou (o visto, as
+// fichas, as fichas com a seta) e o texto. Cai da beira do placar com a mola
+// ao entrar, fica enquanto a aposta durar (passo.inc) e pisca ao sair.
+// Alinhada pela beira direita do placar (todas sao mais largas que ele): a
+// comprida ("apostou 25") cresce para o lado dos dados e nao entra na coluna
+// do pote (o rotulo "pote" do pote alto, o "+?" da previa).
+#define LANCE_H 16
+static void icone_aposta(int op, int x, int cy);
+static int icone_aposta_w(int op);
+static void lance_caixa(int j, int *x, int *y, int *w)
+{
+    *w = 7 + icone_aposta_w(lance_op[j]) + 5 + gfx_largura(lance_txt[j], fonte_de(true)) + 7;
+    *x = PLACAR_X + 32 - *w;
+    *y = j != baixo ? zona(j) + 24 - 2 : zona(j) - 26 - LANCE_H + 2;
+}
+// Um numero que sobe do placar (ou de um dado) passa por ali agora: a
+// etiqueta da a vez a ele.
+static bool lance_sob_numero(int x, int y, int w)
+{
+    for (int i = 0; i < n_flut; i++) {
+        const flutua_t *f = &flut[i];
+        if (f->atraso > 0) continue;
+        int meia = gfx_largura(f->s, 2) / 2 + 2;
+        int y0 = f->dir < 0 ? f->y - 2 * FONTE_BASE - FLUT_SOBE - 2 : f->y - 12, y1 = y0 + FLUT_SOBE + FLUT_ALT + 4;
+        if (f->x + meia >= x && f->x - meia <= x + w && y1 >= y && y0 <= y + LANCE_H) return true;
+    }
+    return false;
+}
 static void desenha_lances(void)
 {
     for (int j = 0; j < 2; j++) {
         if (t_lance[j] <= 0 || !lance_txt[j][0]) continue;
-        float e = LANCE_T - t_lance[j], q = e < 0.18f ? e / 0.18f : 1;
+        float e = LANCE_T - t_lance[j], q = e < 0.22f ? sai_mola(e / 0.22f) : 1;
         if (t_lance[j] < 0.12f && (int)(t_lance[j] * 40) % 2) continue;      // pisca ao sair
-        bool cima = j != baixo;
-        int y = cima ? zona(j) + 30 + (int)((1 - q) * -6) : zona(j) - 46 + (int)((1 - q) * 6);
-        int f = fonte_de(true), w = gfx_largura(lance_txt[j], f);
-        gfx_texto(PLACAR_X - w / 2, y, lance_txt[j], J[j].cor, f, true);
+        int x, y, w;
+        lance_caixa(j, &x, &y, &w);
+        if (lance_sob_numero(x, y, w)) continue;
+        y += (j != baixo ? -1 : 1) * (int)lroundf((1 - q) * 10);              // vem da beira do placar
+        ui_sombra(x, y, w, LANCE_H);
+        ui_etiqueta(x, y, w, LANCE_H, J[j].cor);
+        icone_aposta(lance_op[j], x + 7, y + LANCE_H / 2 - 1);
+        gfx_texto(x + 7 + icone_aposta_w(lance_op[j]) + 5, y - 2, lance_txt[j], J[j].cor, fonte_de(true), false);
     }
 }
 
@@ -924,7 +956,7 @@ static void desenha_lance(void)
             if (a) {
                 ad_face = a;
                 ad_face_aceso = !fixo_l || (v->etapa && (int)(v->t_etapa * 12) % 2 == 0);
-                if (!fixo_l && a == AD_REMENDO) mostra += 2;
+                if (!fixo_l) mostra += remenda(pc, lv) - lv;       // o Remendo (e o vizinho da Moldura)
             }
             if (v->etapa == 1 && v->t_etapa > AD_MOSTRA) {    // o Avesso: pula girando meia volta
                 float q = fminf(1, (v->t_etapa - AD_MOSTRA) / AD_VIRA), s = sinf(q * 3.1416f);
@@ -1070,7 +1102,7 @@ static void aro(int x, int y, uint16_t c)
 // As marcas de um dado na fila, cada tipo no seu lugar, sem caixa: o texto
 // miudo com o contorno escuro em volta, como os numeros que sobem da mesa.
 //  - em cima, a esquerda: o que fez o numero (=5, =?, 4+5, 12-5, 3>4, 5/9);
-//  - em cima, a direita: os pontos a mais (+6, -1, $+4); havendo dois - o do
+//  - em cima, a direita: os pontos a mais (+6, -1, +4); havendo dois - o do
 //    proprio dado e o que vem de outros no fim -, um em cima do outro;
 //  - embaixo: o multiplicador (x2, x3...).
 // O que so vem no fim da rodada (a previa) sai no tom apagado da mesma cor.
@@ -1154,6 +1186,8 @@ static void trunfo_faixa(int x, int y, int x_max);
 static bool trunfo_ativo(int p);              // desafio/mapa.inc
 static void desenha_amuleto(int x, int y, int r, int a, bool apagado);
 static int  retrato_faixa(int j, int x, int y0);
+static int  retrato_faixa_x[2];          // onde fica o porta-retrato de cada faixa
+static bool retrato_faixa_mede;
 static int  fichas_vis(int j);   // devolve onde o nome comeca
 
 static void acinzenta(int x0, int y0, int w, int h, int pct);
@@ -1202,7 +1236,10 @@ static void faixa_jogador(int j)
     // Na faixa de cima, o "<" sai da partida (pede confirmacao, como o ESC):
     // no celular nao ha tecla.
     int x0 = cima ? botao_voltar(KEY_ESC) - 4 : 6;
-    int xn = modo == M_DESAFIO ? retrato_faixa(j, x0, y0) : (cima ? x0 + 4 : 18);
+    retrato_faixa_mede = modo == M_DOIS;    // com dois na mesa o porta-retrato e desenhado no fim, por cima da luz da vez
+    int xn = modo == M_DESAFIO || modo == M_DOIS ? retrato_faixa(j, x0, y0) : (cima ? x0 + 4 : 18);
+    retrato_faixa_mede = false;
+    retrato_faixa_x[j] = x0;
     int x = xn + txt_nome(xn, ty, j, da_vez);
     ficha(x + 22, y0 + FAIXA_H / 2, p->cor);
     ficha_px[j] = x + 22; ficha_py[j] = y0 + FAIXA_H / 2;
@@ -1210,27 +1247,45 @@ static void faixa_jogador(int j)
     snprintf(s, sizeof s, "%d", faixa_c[j].mostra);        // contando: dourado subindo, vinho descendo
     txt(x + 36, ty - (faixa_c[j].pulo > 0.4f ? 1 : 0), s, conta_cor(&faixa_c[j], C_MARFIM), true);
     int fim_fichas = x + 36 + gfx_largura(s, 1);
+    // A virada do chefe esta valendo: a etiqueta fica ao lado das fichas dele
+    // ate o fim da partida (o mouse em cima mostra a regra, como no retrato).
+    if (cima && modo == M_DESAFIO && j == 1 && fala_perso >= 0 && fala_perso == perso_virado && virada_a_vista()) {
+        float nasce = t_virada > 0 ? VIRADA_DUR - t_virada - VIRADA_TV : 9;
+        int ex = fim_fichas + 12, ey = ty - 1 - (nasce < 0.15f ? 2 : 0);
+        int ew = ui_selo(ex, ey, "VIRADA", (fmodf(t_relogio, 2.4f) < 0.25f) ? C_ROSA : C_VINHO_CLR, GFX_MIUDO);
+        dica_zona(ex, ey, ew, 14, DICA_TRUNFO, fala_perso);
+        fim_fichas = ex + ew;
+    }
 
-    // A rodada mora na faixa de cima; o som, na de baixo.
+    // A rodada mora na faixa de cima; o som, na de baixo. A rodada em marfim
+    // e a entrada um tom abaixo, as duas na letra encorpada (a ultima rodada
+    // e a entrada que acabou de subir, em ouro).
     if (cima && rodada > 0 && fase != F_LOJA) {
-        int max_r = modo == M_DESAFIO ? DES_RODADAS : MAX_RODADAS;
-        if (rodada > max_r) snprintf(s, sizeof s, "rodada extra  ·  entrada %d", ante_da(rodada));
-        else snprintf(s, sizeof s, "rodada %d de %d  ·  entrada %d", rodada, max_r, ante_da(rodada));
-        if (juros_rodada > 0) {                  // a Banqueira cobrou juros da sua entrada
-            size_t n = strlen(s);
-            snprintf(s + n, sizeof s - n, " (+%d juros)", juros_rodada);
-        }
-        int cx = GFX_W / 2, meio = gfx_largura(s, 1) / 2;
+        char r[32], en[32];
+        // (acabadas as rodadas, a conta ja passou da ultima: a faixa fica nela)
+        int rd = fase == F_FIM && fim_motivo == FM_RODADAS && rodada > 1 ? rodada - 1 : rodada;
+        bool ult = rodada_e_ultima(rd), ext = rodada_e_extra(rd);
+        if (ext) snprintf(r, sizeof r, "rodada extra");
+        else if (ult) snprintf(r, sizeof r, "última rodada");
+        else snprintf(r, sizeof r, "rodada %d de %d", rd, rodadas_da_partida());
+        int n = snprintf(en, sizeof en, "entrada %d", ante_da(rd));
+        if (juros_rodada > 0) snprintf(en + n, sizeof en - (size_t)n, " (+%d juros)", juros_rodada);   // a Banqueira cobrou juros da sua entrada
+        int wr = gfx_largura(r, 1), wp = gfx_largura("  ·  ", 1), we = gfx_largura(en, 1);
+        int cx = GFX_W / 2, meio = (wr + wp + we) / 2;
         if (cx - meio < fim_fichas + 20) cx = fim_fichas + 20 + meio;   // nome comprido: anda para a direita
-        txt_c(cx, ty, s, t_aviso_entrada > 0 ? C_OURO : C_TEXTO_M, t_aviso_entrada > 0);
+        int rx = cx - meio;
+        gfx_texto(rx, ty, r, ult || ext ? C_OURO : C_MARFIM, 1, true);
+        gfx_texto(rx + wr, ty, "  ·  ", C_TEXTO_M, 1, false);
+        gfx_texto(rx + wr + wp, ty, en, t_aviso_entrada > 0 ? C_OURO : C_MARFIM_S, 1, true);
     }
     if (!cima && som_ligado()) icone_som(GFX_W / 2 - 8, y0 + FAIXA_H / 2 - 7);
-    if (!cima && modo != M_ONLINE) {        // a velocidade, que o toque tambem troca
-        static const char *const VEL_NOME[VEL_N] = { "» normal", "» médio", "» rápido" };
-        const char *v = VEL_NOME[velocidade];
-        int vx = GFX_W / 2 + 22;
-        gfx_texto(vx, y0 + FAIXA_H / 2 - 10, v, velocidade == VEL_RAPIDA ? C_OURO : velocidade == VEL_MEDIA ? C_MARFIM_S : C_TEXTO_M, 1, false);
-        zona_clique(vx - 4, y0 + 6, gfx_largura(v, 1) + 8, FAIXA_H - 12, NULL, 0, 'v');
+    if (!cima && modo != M_ONLINE) {        // o "Menu": abre o painel de opcoes (a velocidade mora la), com a tecla ao lado
+        int bw = gfx_largura("Menu", 1) + 18, bh = TXT_H + 4, vx = GFX_W / 2 + 20, vy = y0 + (FAIXA_H - bh) / 2 - 1;
+        int tw = tecla(0, 0, "M", 1, false);
+        bool em = !som_aberto && mouse_em(vx - 2, y0 + 4, bw + tw + 10, FAIXA_H - 8);
+        ui_botao(vx, vy, bw, bh, "Menu", 0, em ? UI_FOCO : 0);
+        tecla(vx + bw + 5, y0 + (FAIXA_H - TECLA_H) / 2, "M", 1, true);
+        zona_clique(vx - 2, y0 + 4, bw + tw + 10, FAIXA_H - 8, NULL, 0, 'm');
     }
     if (modo == M_DESAFIO)                  // os do oponente, junto da bolsa (o meio e da rodada)
         amuletos_faixa(j, j == 0 ? x + 60 + gfx_largura(s, 1) : GFX_W - 142, y0 + FAIXA_H / 2);
@@ -1890,6 +1945,10 @@ static void desenha_fila(int j)
     if (previa) calcula_desfecho(&pv, false);
     uint8_t mira[2] = { 0, 0 };                          // os dados que um poder armado vai pegar
     if (previa) miras_agora(mira);
+    // Anulados que o fim ainda pode levantar (depois de um Oculto, de uma
+    // Ficha Coringa ou de um Carrossel esperando): sem o X, com um "?" em
+    // cima - no fim da rodada tambem, ate o evento dele refazer a sequencia.
+    uint8_t incerto = previa ? anulados_incertos(j) : no_desfecho ? vis_incerto[j] : 0;
 
     for (int k = 0; k < f->n; k++) {
         int x = SLOT_X(k);
@@ -1969,8 +2028,9 @@ static void desenha_fila(int j)
             }
             continue;
         }
-        bool anul = est == V_ANULADO;
-        bool recente = fase == F_VEREDITO && j == vez
+        bool espera_fim = est == V_ANULADO && (incerto >> k & 1);
+        bool anul = est == V_ANULADO && !espera_fim;
+        bool recente = fase == F_VEREDITO && j == vez && !espera_fim
                        && (k == anulou_a || k == anulou_b || (anulou_masc >> k & 1));
         // O que segurou a queda treme no lugar, como quem balanca a cabeca.
         if (fase == F_VEREDITO && j == vez && k == resistiu && t_fase < 0.7f)
@@ -2087,7 +2147,7 @@ static void desenha_fila(int j)
         // A Sanguessuga sugando o de antes incha a cada gole.
         bool suga = fase == F_VEREDITO && j == vez && k == f->lancados - 1 && t == D_SANGUESSUGA
                     && anulou_a >= 0 && t_fase < 0.9f;
-        float r_suga = suga ? R + sanguessuga_gole(t_fase) : R;
+        float r_suga = (suga ? R + sanguessuga_gole(t_fase) : R) * (1 + vinheta_pop(j, k));   // (o dado muito bom cresce)
         // A Ficha Velha pagando o seu +4 no fim: a cor volta enquanto ela paga.
         bool paga = e && e->tipo == EV_EXTRA && e->de_j == j && e->de_k == k && t == D_FICHA_VELHA && p > 0.12f && p < 0.92f;
         // O adesivo do lado de cima: a etiqueta, acesa enquanto ele age no fim.
@@ -2148,6 +2208,7 @@ static void desenha_fila(int j)
         else if (fabsf(vira) < 0.995f) moeda_girando_arte((float)x, y - pulo, r_suga, td, j, vira, face);   // a Dupla Face virando
         else {
             camaleao_de = t == D_CAMALEAO && t_poder != D_CAMALEAO && k < f->lancados ? t_poder : 0;
+            dc_pousado = true;                              // parado, vem do cache (desenho_dado.inc)
             desenha_dado((float)x, y - pulo, r_suga, td, j, giro, face, 2, anul && giro < 0.5f && !paga);
             camaleao_de = 0;
         }
@@ -2421,6 +2482,10 @@ static void desenha_fila(int j)
         if (e && (e->tipo == EV_FOGO || e->tipo == EV_SEMENTE) && e->de_j == j && e->de_k == k)
             aro(x, y, e->tipo == EV_FOGO ? C_FOGO : C_VERDE);
         if (e && e->tipo == EV_EXTRA && e->de_j == j && e->de_k == k && !sino) aro(x, y, cor_dado(t));
+        if (espera_fim) {                                  // o fim decide: um "?" balancando em cima
+            int qy = (int)(y - pulo) - R - 28 + (int)(sinf(t_relogio * 3.2f + k) * 2);
+            txt_sombra_c(x, qy, "?", C_OURO, 2);
+        }
         if (!anul) {                                       // por cima dos aros
             bool alto = (giro < 0.5f && vis_est[j][k] != V_ROUBADO && (firme(j, k) || nao_roubavel(j, k)))
                         || (coringa_joga(j) && k == 3 && f->idx[k] == -1);
@@ -2450,6 +2515,7 @@ static void desenha_fila(int j)
             if (e && e->tipo == EV_CAVALO && e->alvo_j == j && r->tipo == D_CAVALO && p < 0.3f)
                 rx += (int)(sinf(t_fase * 70) * 3);               // o Cavalo roubado treme e se abre
             marca_nivel = r->tipo == D_JINGLE ? r->fixo : -1;   // a copia do Jingle leva o laco verde
+            dc_pousado = true;
             desenha_dado((float)rx, (float)y, R_ROUBO, r->tipo, r->de_j, 0, r->valor, 2, r->anulado);
             marca_nivel = -1;
         }
@@ -2503,15 +2569,20 @@ static void desenha_fila(int j)
         }
         if (vence)                                // a plaquinha de latao, presa na beira do placar
             ui_plaqueta(PLACAR_X, (j == baixo ? y + 24 : y - 26) - UI_PLAQUETA_H / 2, "VENCE", C_OURO);
-        else txt_c(PLACAR_X, y - 42 + (j == baixo ? 72 : 0), "pontos", C_TEXTO_M, false);
+        // ("pontos": acima do placar de cima; no de baixo, entre a caixa e o filete dourado do feltro, sem encostar nele)
+        else txt_c(PLACAR_X, y - 42 + (j == baixo ? (gfx_letra_e_maior() ? 62 : 61) : 0), "pontos", C_TEXTO_M, false);
         int salta = tranco > 0 ? (int)lroundf(tranco * (tranco_n[j] >= TRANCO_ENORME ? 5 : 3)) : 0;   // o numero pula com o salto
         txt_c2(PLACAR_X + sx, y - 20 + ty - (pc->pulo > 0.4f ? 2 : 0) - salta, s, c);
         if (calor > 1) placar_faiscas(PLACAR_X - 34, y - 26, 68, 50, calor - 1);
         placar_tranco(j, PLACAR_X - 34 + sx, y - 26 + ty, 68, 50);
         // Ao lado, apagado: quanto fica depois dos bonus e dos ataques que ja
         // estao na mesa. Pode ser negativo (Espinhoso, Pirata, Maldito do rival).
-        if (previa && pv.bruto[j] != placar_real(j)) {
-            snprintf(s, sizeof s, "(%d)", pv.bruto[j]);
+        // Com um Oculto (uma Ficha Coringa, um Carrossel) ainda por mostrar, o
+        // numero vem com "?": o fim ainda pode muda-lo.
+        bool falta = false;
+        for (int k = 0; k < f->lancados && k < N_FILA; k++) if (corta_sequencia(j, f->est, k)) falta = true;
+        if (previa && (falta || pv.bruto[j] != placar_real(j))) {
+            snprintf(s, sizeof s, falta ? "(%d?)" : "(%d)", pv.bruto[j]);
             txt(PLACAR_X + 38, y - 10, s, gfx_mistura(C_TEXTO_M, C_FELTRO, 25), false);
         }
         if (carta_posta(j) || tem_escondido(j))   // a carta do Coringa ou um Oculto ainda vai virar

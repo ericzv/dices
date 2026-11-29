@@ -144,15 +144,11 @@ static inline void hora_longe(uint16_t *lin, int xa, int xb, const int *a4, int 
         lin[x] = ult_s[f];
     }
 }
-static void desenha_hora(void)
+// O escuro em volta de (cx, cy): dentro do raio o feltro como esta; dali ate
+// raio + borda escurece aos poucos, ate forte (% de escuro). ky achata o
+// circulo. E o veu da hora da verdade e o da vinheta do dado muito bom.
+static void veu_em_volta(float cx, float cy, float raio, float borda, float forte, float ky)
 {
-    if (t_hora <= 0) return;
-    float t = t_hora * t_hora * (3 - 2 * t_hora);
-    luz_no_feltro((int)hora_x, (int)hora_y + 16, 64, 24, 2.6f * t);
-    float bate = fmodf(t_relogio * 1.15f, 1.0f);
-    float pulso = bate < 0.08f ? 1 : bate > 0.16f && bate < 0.24f ? 0.6f : 0;
-    float raio = 92 + (1 - t) * 280 + pulso * 6 * t, borda = 110;
-    float forte = (hora == 2 ? 70 : 60) * t;           // % de escuro, no maximo
     uint16_t *fb = display_fb();
     // Longe da luz (alem da borda, com um pixel de folga) o escuro ja e o
     // inteiro (s = 1): o degrau so depende do pontilhado, e sai de uma tabela,
@@ -163,7 +159,7 @@ static void desenha_hora(void)
     for (int j = 0; j < 4; j++)
         for (int i = 0; i < 4; i++) a_longe[j][i] = (int)(um * forte + (BAYER[j][i] - 7.5f) * 1.6f);
     for (int y = 0; y < GFX_H; y++) {
-        float dy = (y - hora_y) * 1.3f;
+        float dy = (y - cy) * ky;
         uint16_t *lin = fb + y * GFX_W;
         const int *a4 = a_longe[y & 3];
         int ult_c[4] = { -1, -1, -1, -1 };
@@ -174,7 +170,7 @@ static void desenha_hora(void)
         int x0 = GFX_W, x1 = GFX_W - 1;
         if (r2 > 0) {
             float w = sqrtf(r2) + 2;
-            x0 = (int)floorf(hora_x - w); x1 = (int)ceilf(hora_x + w);
+            x0 = (int)floorf(cx - w); x1 = (int)ceilf(cx + w);
             if (x0 < 0) x0 = 0;
             if (x0 > GFX_W) x0 = GFX_W;
             if (x1 > GFX_W - 1) x1 = GFX_W - 1;
@@ -182,7 +178,7 @@ static void desenha_hora(void)
         }
         hora_longe(lin, 0, x0, a4, ult_c, ult_s);
         for (int x = x0; x <= x1; x++) {
-            float dx = x - hora_x, d2 = dx * dx + dy * dy;
+            float dx = x - cx, d2 = dx * dx + dy * dy;
             if (d2 <= raio * raio) continue;
             if (d2 >= longe2) { hora_longe(lin, x, x + 1, a4, ult_c, ult_s); continue; }
             float s = (sqrtf(d2) - raio) / borda;
@@ -193,6 +189,72 @@ static void desenha_hora(void)
         }
         hora_longe(lin, x1 + 1, GFX_W, a4, ult_c, ult_s);
     }
+}
+static void desenha_hora(void)
+{
+    if (t_hora <= 0) return;
+    float t = t_hora * t_hora * (3 - 2 * t_hora);
+    luz_no_feltro((int)hora_x, (int)hora_y + 16, 64, 24, 2.6f * t);
+    float bate = fmodf(t_relogio * 1.15f, 1.0f);
+    float pulso = bate < 0.08f ? 1 : bate > 0.16f && bate < 0.24f ? 0.6f : 0;
+    float raio = 92 + (1 - t) * 280 + pulso * 6 * t, borda = 110;
+    float forte = (hora == 2 ? 70 : 60) * t;           // % de escuro, no maximo
+    veu_em_volta(hora_x, hora_y, raio, borda, forte, 1.3f);
+}
+
+// ---------------------------------------------------------------------------
+// A vinheta do dado muito bom: o dado que pousa valendo 10 pontos ou mais, ou
+// na face maxima de um dado de 8 lados ou mais, ganha um holofote (a luz da
+// hora da verdade, mais curta e sem o coracao) e cresce por um instante. Vale
+// para os dois lados da mesa. So desenho e som: nenhuma regra muda, e o
+// veredito espera a luz voltar (passo.inc) - o proximo dado e o fim da rodada
+// nunca comecam com a mesa escura. Corre no tempo do lance (a velocidade do
+// jogo a encurta). Na hora da verdade, que ja tem a luz dela, nao entra; nem
+// no online, onde os dois aparelhos andam no mesmo passo.
+// ---------------------------------------------------------------------------
+static bool dado_muito_bom(int j, int k)
+{
+    if (F[j].est[k] != V_VALIDO || F[j].escondido[k]) return false;   // (o Oculto nao entrega o numero)
+    int lados = TIPO[F[j].tipo[k]].lados;
+    return valor_pontos(j, k) + F[j].bonus[k] >= VINHETA_PONTOS || (lados >= 8 && F[j].valor[k] >= lados);
+}
+// O dado k de j acabou de pousar.
+static void vinheta_pouso(int j, int k)
+{
+    if (hora || modo == M_ONLINE || !dado_muito_bom(j, k)) return;
+    t_vinheta = 0;
+    vinheta_j = j; vinheta_k = k;
+    vinheta_x = (float)SLOT_X(k); vinheta_y = (float)zona(j);
+    som_toca(SOM_HOLOFOTE);
+}
+// A luz: entra em VINHETA_ENTRA, segura ate VINHETA_SEGURA e sai ate VINHETA_T.
+static float vinheta_env(void)
+{
+    float t = t_vinheta;
+    if (t < 0) return 0;
+    if (t < VINHETA_ENTRA) { float q = t / VINHETA_ENTRA; return q * q * (3 - 2 * q); }
+    if (t < VINHETA_SEGURA) return 1;
+    float q = (t - VINHETA_SEGURA) / (VINHETA_T - VINHETA_SEGURA);
+    if (q >= 1) return 0;
+    return 1 - q * q * (3 - 2 * q);
+}
+// O dado cresce: um pulo de 50% do raio, 28% enquanto a luz esta nele, e volta.
+static float vinheta_pop(int j, int k)
+{
+    if (t_vinheta < 0 || j != vinheta_j || k != vinheta_k) return 0;
+    float t = t_vinheta;
+    if (t < 0.10f) return 0.5f * sinf(t / 0.10f * 1.5708f);
+    if (t < 0.28f) return 0.5f - 0.22f * (t - 0.10f) / 0.18f;
+    if (t < VINHETA_SEGURA) return 0.28f;
+    if (t < 1.3f) return 0.28f * (1 - (t - VINHETA_SEGURA) / (1.3f - VINHETA_SEGURA));
+    return 0;
+}
+static void desenha_vinheta(void)
+{
+    float e = vinheta_env();
+    if (e <= 0) return;
+    luz_no_feltro((int)vinheta_x, (int)vinheta_y + 16, 54, 20, 2.2f * e);
+    veu_em_volta(vinheta_x, vinheta_y, 36 + (1 - e) * 300, 78, 62 * e, 1.25f);
 }
 
 // ---------------------------------------------------------------------------
@@ -260,12 +322,29 @@ static void desenha_vez_luz(void)
     int cy = (int)lroundf(vez_luz_y), forte = (int)lroundf(VEZ_LUZ_ESCURO * f);
     if (forte <= 0) return;
     if (cy != vez_luz_feita_y || forte != vez_luz_feita_forte) vez_luz_monta(cy, forte);
+    // O escuro e sempre para o C_BARRA: a conta do gfx_mistura fica pronta
+    // numa tabela por forca e valor de canal (o mesmo resultado, sem as
+    // divisoes; e o que mais pesava na mesa de dois).
+    static uint16_t lr[101][32], lg[101][64], lb[101][32];
+    static bool feita;
+    if (!feita) {
+        int rb = (C_BARRA >> 11) & 31, gb = (C_BARRA >> 5) & 63, bb = C_BARRA & 31;
+        for (int a = 0; a <= 100; a++) {
+            for (int v = 0; v < 32; v++) { lr[a][v] = (uint16_t)((v + (rb - v) * a / 100) << 11); lb[a][v] = (uint16_t)(v + (bb - v) * a / 100); }
+            for (int v = 0; v < 64; v++) lg[a][v] = (uint16_t)((v + (gb - v) * a / 100) << 5);
+        }
+        feita = true;
+    }
     uint16_t *fb = display_fb();
     for (int y = 0; y < VEZ_LUZ_H; y++) {
         uint16_t *p = fb + (MESA_Y0 + y) * GFX_W + MESA_X0;
         const uint8_t *m = vez_luz_escuro[y];
-        for (int x = 0; x < VEZ_LUZ_W; x++)
-            if (m[x]) p[x] = gfx_mistura(p[x], C_BARRA, m[x]);
+        for (int x = 0; x < VEZ_LUZ_W; x++) {
+            int a = m[x];
+            if (!a) continue;
+            uint16_t c = p[x];
+            p[x] = lr[a][c >> 11] | lg[a][(c >> 5) & 63] | lb[a][c & 31];
+        }
     }
 }
 
@@ -273,6 +352,7 @@ static void desenha_vez_luz(void)
 // do veredito; a onda e o tremor do crescendo se acalmam.
 static void hora_passo(float dt, float dt_real)
 {
+    if (t_vinheta >= 0 && (t_vinheta += dt) > VINHETA_T) t_vinheta = -1;
     bool ativa = hora && (fase == F_ROLANDO || fase == F_ARRUMA || (fase == F_VEREDITO && t_fase < 0.3f));
     if (ativa) t_hora = fminf(1, t_hora + dt / 0.35f);
     else if (t_hora > 0) t_hora = fmaxf(0, t_hora - dt / 0.6f);
@@ -299,15 +379,17 @@ static void treme(float px, float dur)
 }
 
 // O dado no ar acabou de deitar: no lado do Chumbo, um baque surdo e a mesa
-// treme um pouco; no do Remendo, os pontos da agulha (uma vez por pouso).
+// treme um pouco; no do Remendo (e no da Moldura com Remendo vizinho), os
+// pontos da agulha (uma vez por pouso).
 static void ad_pousou(void)
 {
     voo_t *v = &voo[0];
     if (!n_voo || !v->parado || v->chumbou || v->fantasma) return;
     v->chumbou = true;
-    int a = ad_no_lado(peca_fila(v->dono, v->slot), v->lado);
+    const peca_t *p = peca_fila(v->dono, v->slot);
+    int a = ad_no_lado(p, v->lado);
     if (a == AD_CHUMBO) { som_toca(som_adesivo(a)); treme(3, 0.22f); }
-    else if (a == AD_REMENDO) som_toca(som_adesivo(a));
+    else if (a == AD_REMENDO || (a == AD_MOLDURA && remenda(p, v->lado) != v->lado)) som_toca(som_adesivo(AD_REMENDO));
 }
 
 static void crescendo(int j, int nivel)
@@ -381,8 +463,9 @@ static bool golpe_passo(float dt_real)
 }
 
 // Os combos do fim da rodada: o Jackpot, o Capitao com a fila toda e um
-// multiplicador de x4 para cima. Quando os pontos deles caem no placar, a
-// mesa para num golpe, depois os dados pulam e ela treme.
+// dado que o aviso multiplica e fica x3 para cima (o multiplicador do fim
+// ou um adesivo de x2: Eletronico, Imantado, Lenticular). Quando os pontos
+// deles caem no placar, a mesa para num golpe, depois os dados pulam e ela treme.
 static bool evento_grande(const evento_t *e)
 {
     if (e->tipo == EV_JACKPOT) return true;
@@ -392,16 +475,33 @@ static bool evento_grande(const evento_t *e)
         for (int k = 0; k < N_FILA; k++) n += e->mascara >> k & 1;
         if (n >= FILA_NORMAL) return true;
     }
-    if (e->tipo == EV_MULT)
-        for (int k = 0; k < N_FILA; k++) if (e->por_dado[k] >= 4) return true;
+    bool mult = e->tipo == EV_MULT
+             || (e->tipo == EV_ADESIVO && (e->ad == AD_ELETRONICO || e->ad == AD_IMANTADO || e->ad == AD_LENTICULAR));
+    if (mult)
+        for (int k = 0; k < N_FILA; k++) if (e->mascara >> k & 1 && e->por_dado[k] >= 3) return true;
     return false;
 }
 
+// O mesmo dado comemorando de novo na rodada (x3 pelos adesivos e depois o
+// Abre-Alas): a segunda vez e um pouco maior - a mesa fica parada mais
+// tempo, treme mais e o som forte bate junto.
 static void golpe_evento(const evento_t *e)
 {
     if (!evento_grande(e)) return;
-    golpe(e->de_j, (e->mascara & ((1u << N_FILA) - 1)) | 1u << N_FILA);
-    crescendo(e->de_j, 2);
+    int j = e->de_j;
+    unsigned todos = e->mascara & ((1u << N_FILA) - 1), quem = todos;
+    bool mult = e->tipo == EV_MULT || e->tipo == EV_ADESIVO;
+    if (mult) {                                  // so os que chegaram a x3
+        quem = 0;
+        for (int k = 0; k < N_FILA; k++) if ((todos >> k & 1) && e->por_dado[k] >= 3) quem |= 1u << k;
+    }
+    bool de_novo = (festejou[j] & quem) != 0;
+    festejou[j] |= (uint8_t)quem;
+    golpe(j, todos | 1u << N_FILA);
+    if (!de_novo) { crescendo(j, 2); return; }
+    if (t_congela > 0) t_congela = congela_dur = GOLPE_T * 1.8f;
+    som_toca(SOM_FORTE);
+    crescendo(j, 3);
 }
 
 // ---------------------------------------------------------------------------

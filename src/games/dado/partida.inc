@@ -89,8 +89,9 @@ static void poe_grudado(int j, int i)
 // Massinha e o Chiclete) mexem na bolsa na hora, e a mesa mostra cada um, por
 // vez - o germe voando ate a bolsa, a bola de barro no dado do oponente, a
 // massinha virando o Remendo, a bola de chiclete estourando e a goma
-// prendendo o dado; o veredito espera (passo.inc).
-#define POUSO_MAX 4
+// prendendo o dado; o veredito espera (passo.inc). Pela Moldura, os dos dois
+// lados vizinhos (carimbados, duas vezes cada), e ainda o pavio da Dinamite.
+#define POUSO_MAX 6
 static pouso_ad_t pouso_q[POUSO_MAX];
 static int n_pouso;
 static float t_pouso;
@@ -100,6 +101,7 @@ static float pouso_dura(const pouso_ad_t *p)
     return p->ad == AD_BARRO ? 2.0f : p->ad == AD_MASSINHA ? 1.9f : p->ad == AD_DINAMITE ? 0.9f : 1.6f;
 }
 static void flutua_em(int j, int k, uint16_t cor, float atraso, const char *fmt, int v);
+static void flutua_acima(int j, int k, uint16_t cor, float atraso, const char *fmt, int v);
 static void pouso_toca(const pouso_ad_t *p)
 {
     if (p->ad == AD_DINAMITE) {                  // o pavio cresceu: o adesivo saltando, o quanto e o chiado curtinho (nao o BUM)
@@ -113,6 +115,9 @@ static void pouso_toca(const pouso_ad_t *p)
         return;
     }
     som_toca(p->ad == AD_BARRO && p->capa ? som_adesivo(AD_IMPERMEAVEL) : som_adesivo(p->ad));
+    // O do lado vizinho, pela Moldura: o rotulo diz quem o fez agir, uma
+    // linha acima da cifra do pouso.
+    if (p->viz) flutua_acima(p->j, p->k, ADESIVO[AD_MOLDURA].fundo, 0.1f, "Moldura", 0);
     if (p->ad == AD_MASSINHA) {                  // quando a massinha vira o Remendo: o lado que ganhou +2
         int l = 1;
         while (l < AD_LADOS && !(p->lados >> l & 1)) l++;
@@ -122,8 +127,8 @@ static void pouso_toca(const pouso_ad_t *p)
 }
 static void adesivos_pousou(int j, int k)
 {
-    pouso_ad_t o[2];
-    int n = adesivos_no_pouso(j, k, o, 2), antes = n_pouso;
+    pouso_ad_t o[4];                             // (pela Moldura carimbada: os dois vizinhos, duas vezes)
+    int n = adesivos_no_pouso(j, k, o, 4), antes = n_pouso;
     for (int g = 0; g < n && n_pouso < POUSO_MAX; g++) pouso_q[n_pouso++] = o[g];
     if (k >= 0 && k < N_FILA && pavio_mais[j][k]) {   // a Dinamite que nao saiu: o pavio cresceu
         if (n_pouso < POUSO_MAX)
@@ -220,6 +225,7 @@ static void encerra(int vencedor)
     some_fantasmas();
     venc_partida = vencedor;
     fase = F_FIM;
+    t_fim_partida = 0;
     hist_partida(vencedor);
     // Contra o computador (ou online), perder tem o seu som; com duas pessoas
     // no mesmo teclado, alguem sempre ganhou.
@@ -270,7 +276,7 @@ static void embrulha_um(void)
     J[0].col[embrulho].tipo = D_PRESENTE;
     if (rodada == 1) {
         snprintf(fala_txt, sizeof fala_txt, "Ho-ho-ho! Embrulhei um dos seus dados. Adivinha qual?");
-        fala_comeca(3.0f);
+        fala_comeca(fala_tempo(fala_txt));
         fala_e_curta = false;
     }
 }
@@ -301,7 +307,7 @@ static void nova_rodada(void)
     // Relogio de Bolso: na primeira rodada e quando voce esta atras em fichas,
     // o oponente abre (vale mais).
     if (tem_am(0, A_RELOGIO) && (rodada == 1 || J[0].fichas < J[1].fichas)) primeiro = 1;
-    for (int j = 0; j < 2; j++) fichas_ini[j] = J[j].fichas;   // para o Cobrador
+    for (int j = 0; j < 2; j++) fichas_ini[j] = J[j].fichas;   // para a Riqueza e a Pobreza
     if (rodada == 1) des_atras7 = false;
     if (rodada == 7) des_atras7 = J[0].fichas < J[1].fichas;
     // No Desafiante sao 8 rodadas; empatado no fim, ate 3 rodadas extras.
@@ -328,12 +334,19 @@ static void nova_rodada(void)
         des_virou();                             // o chefe vira: anuncio, retrato e fala
     if (rodada == VIRADA_RODADA && tem_reg(REG_CORINGA) && des_dificuldade() >= CORINGA_SOME) {   // o Coringa avisa: daqui, o que cai e dele
         snprintf(fala_txt, sizeof fala_txt, "Daqui em diante, dado seu que for anulado é meu! Hahaha!");
-        fala_comeca(3.2f);
+        fala_comeca(fala_tempo(fala_txt));
         fala_e_curta = false;
     }
+    t_aviso_rodada = t_aviso_entrada = 0;
     if (rodada > 1 && ante > ante_da(rodada - 1)) {     // subiu: avisa, com faixa e fichas
         t_aviso_entrada = ENTRADA_AVISO_T;
         som_toca(SOM_FICHA);
+    }
+    // A ultima rodada (e cada rodada extra) se anuncia na mesma faixa; se a
+    // entrada subiu junto, as duas coisas numa linha so.
+    if (rodada_e_ultima(rodada) || rodada_e_extra(rodada)) {
+        t_aviso_rodada = RODADA_AVISO_T;
+        if (t_aviso_entrada <= 0) som_toca(SOM_FICHA);
     }
     // Os Juros da Banqueira: comecou atras em fichas, a sua entrada custa 2 a
     // mais (o que der, sem passar do que voce tem).
@@ -347,7 +360,7 @@ static void nova_rodada(void)
     if (tem_reg(REG_MALUCO)) {
         maluco_lado = (int8_t)((rnd() & 1) ? 2 : -1);
         snprintf(fala_txt, sizeof fala_txt, "%s", maluco_lado > 0 ? "Cara! Meus dados +2 nesta!" : "Coroa... -1 nos meus. Que seja!");
-        fala_comeca(2.6f);
+        fala_comeca(fala_tempo(fala_txt));
         fala_e_curta = false;
     }
     desfaz_embrulho();
@@ -388,15 +401,17 @@ static void nova_rodada(void)
     reg_rodada_comeca();
 }
 
-// Nomes de cada modo: quem joga aqui e sempre VOCE (ou JOGADOR 1 e 2). E as
+// Nomes de cada modo: quem joga aqui e sempre VOCE; com dois na mesma mesa,
+// o nome do perfil que cada um escolheu (ou VISITANTE: desafio/dois.inc). E as
 // cores: com dois na mesma mesa, azul e rosa, para saber de quem e a vez de
 // relance; nos outros modos, quem joga aqui fica no latao. (M_UM, o
 // "COMPUTADOR": a partida contra a maquina, que so os testes jogam.)
+static const char *dois_nome(int j);     // desafio/dois.inc
 static void poe_nomes(void)
 {
     switch (modo) {
     case M_UM:     J[0].nome = "VOCÊ";      J[1].nome = "COMPUTADOR"; break;
-    case M_DOIS:   J[0].nome = "JOGADOR 1"; J[1].nome = "JOGADOR 2";  break;
+    case M_DOIS:   J[0].nome = dois_nome(0); J[1].nome = dois_nome(1); break;
     default:       J[baixo].nome = "VOCÊ";  J[outro(baixo)].nome = "OPONENTE"; break;
     }
     J[0].cor = modo == M_DOIS ? C_CELESTE : C_LATAO;
@@ -405,6 +420,7 @@ static void poe_nomes(void)
 
 static void abre_loja(void);
 static void som_le_volumes(void);        // painel_som.inc
+static void medidor_le(void);
 static bool tem_perfil(void);            // desafio/perfis.inc
 
 void dado_inicia(int n_partidas)
@@ -447,6 +463,7 @@ void dado_inicia(int n_partidas)
             salvo_estragado("tremor", b, "A opção do tremor da tela não abriu: uma cópia ficou guardada à parte.");
         tremor_lido = true;
     }
+    medidor_le();                        // e o medidor de quadros
     partidas = n_partidas;
     semente_v = (uint32_t)esp_timer_get_time() | 1;
     // Online, os dois lados sorteiam igual: a semente vem da sala.
@@ -462,6 +479,8 @@ void dado_inicia(int n_partidas)
         colecao_inicial(&J[j]);
     }
     rodada = 0;
+    partida_num++;
+    t_vinheta = -1;                      // (o holofote de uma partida largada no meio nao segura a nova)
     pote = 0;
     memset(bis_fila, 0, sizeof bis_fila);
     memset(bis_vem, 0, sizeof bis_vem);
@@ -579,8 +598,8 @@ static int sorteia_valor(int t, int fixo, int (*r)(int), int *menor)
 }
 
 // O lance de um dado da bolsa, com os adesivos dele (p; NULL: sem). O Chumbo
-// puxa o primeiro lance para o lado dele metade das vezes (com mais de um,
-// para um deles); caindo no Avesso, o dado vira do avesso; na Nota Dez, vira
+// puxa o primeiro lance para o lado dele um terco das vezes (com dois, dois
+// tercos, para um deles); caindo no Avesso, o dado vira do avesso; na Nota Dez, vira
 // o lado mais alto (uma vez so: o lado de la nao faz virar de novo); o
 // Remendo soma 2 ao lado que ficou para cima (em sorteia_valor_de, antes dos
 // poderes). 'lado' recebe o lado de cima (0: fora dos lados do dado);
@@ -642,8 +661,8 @@ static bool adesivo_no_modo(int j) { return modo == M_DOIS && !(cpu >> j & 1); }
 static bool dado_fora_do_modo(int t, int j) { return so_desafio(t) || (dado_de_adesivo(t) && !adesivo_no_modo(j)); }
 
 // O Presente desembrulha no lance: um dado raro ao acaso, ou o D20 (o dado
-// especial, que nao se vende) - no Desafiante, os seus so entre os que voce
-// ja abriu -, que sai dele e fica no lugar dele na
+// especial, que nao se vende) - no Desafiante, so entre os que voce ja abriu
+// (o seu e o do oponente) -, que sai dele e fica no lugar dele na
 // bolsa - no Desafiante, pela run (a bolsa volta para a run como terminou a
 // partida); nas outras, ate o fim da partida.
 static int desembrulha(int j, int k, int (*r)(int))
@@ -661,7 +680,9 @@ static int desembrulha(int j, int k, int (*r)(int))
     int ok[D_N], n = 0;
     for (int t = 0; t < D_N; t++) {
         if ((TIPO[t].raridade != RAR_RARO && t != D_D20) || sem_sorteio(t) || t == D_PRESENTE) continue;
-        if (modo == M_DESAFIO ? (j == 0 && !dado_liberado(t)) : dado_fora_do_modo(t, j)) continue;
+        // No Desafiante, so os que voce ja abriu; o do oponente, como o resto
+        // da bolsa dele, ate um nivel acima do andar (mapa.inc, do_andar).
+        if (modo == M_DESAFIO ? !(j == 0 ? dado_liberado(t) : do_andar(t)) : dado_fora_do_modo(t, j)) continue;
         ok[n++] = t;
     }
     int t = n ? ok[r(n) - 1] : D_D6;
@@ -751,6 +772,220 @@ static lance_t lanca_do_dado(int j, int k, int t, int fixo, const peca_t *pc, in
     lance_no_maximo = false;
     return l;
 }
+
+// ---- O "?" depois do Oculto -------------------------------------------------
+// Um Oculto (uma Ficha Coringa, um Carrossel) esperando na fila: no fim a
+// sequencia e refeita com o numero que ele mostrar. Um dado depois dele que
+// cai agora, mas que esse numero ainda pode levantar, fica com "?" e nao com
+// o X (mesa.inc); o que cai de qualquer jeito fica com o X.
+
+// Os caminhos do sorteio, um por um: rola_enum devolve a escolha guardada
+// para cada sorteio do caminho (1 na primeira vez), e enum_proximo passa ao
+// caminho seguinte (como um odometro); false: acabaram.
+static int enum_seq[6], enum_lim[6], enum_n, enum_i;
+static int rola_enum(int lados)
+{
+    if (enum_i >= (int)(sizeof enum_seq / sizeof enum_seq[0])) return 1;
+    if (enum_i >= enum_n) { enum_seq[enum_i] = 1; enum_n = enum_i + 1; }
+    enum_lim[enum_i] = lados;
+    int x = enum_seq[enum_i++];
+    return x < lados ? x : lados;
+}
+static bool enum_proximo(void)
+{
+    enum_n = enum_i;                             // o que o caminho nao sorteou nao conta
+    while (enum_n > 0) {
+        if (enum_seq[enum_n - 1] < enum_lim[enum_n - 1]) { enum_seq[enum_n - 1]++; return true; }
+        enum_n--;
+    }
+    return false;
+}
+
+// Um jeito de o dado que espera virar no fim: o numero e o lado (o Oculto,
+// tirado do sorteio; a Ficha e o Carrossel viram no lado do numero), ou a
+// Ficha sem nada para virar (nada).
+typedef struct { int8_t v, lado; bool nada; } virada_t;
+#define VIRADAS_MAX 48
+
+// O que o Oculto k de j pode ter tirado, sem olhar o que ele tirou: cada
+// caminho do lance (lanca_peca, com os adesivos dele - Chumbo, Avesso, Nota
+// Dez, Reflexivo, Papel Bomba, Remendo - e o Estilingue de antes) e, com um
+// Calibre logo antes (valendo ou nao quando ele caiu: os dois jeitos), o +1
+// do Calibre, como em pousa. Devolve quantos (0: demais para contar).
+static int viradas_oculto(int j, int k, virada_t *out)
+{
+    const fila_t *f = &F[j];
+    int t = f->tipo[k], teto = TIPO[t].efeito == EF_SORTE_REVES ? TIPO[t].lados - 1 : TIPO[t].lados;
+    const peca_t *p = peca_fila(j, k);
+    bool cal = k > 0 && tipo_de(j, k - 1) == D_CALIBRE;
+    uint16_t bon = bonecas_ult;
+    bool maxi = lance_no_maximo;
+    int n = 0, caminhos = 0;
+    enum_n = 0;
+    do {
+        enum_i = 0;
+        lance_no_maximo = estilingue_armado(j, k);
+        lance_t l = lanca_peca(t, f->fixo[k], p, rola_enum);
+        for (int c = 0; c <= (cal ? 1 : 0) && n >= 0; c++) {
+            int v = l.x, lado = l.lado;
+            if (c) {
+                if (v >= teto) continue;
+                v++;
+                if (lado && lado < ad_lado_max(t)) lado++;
+            }
+            bool novo = true;
+            for (int i = 0; i < n && novo; i++) novo = out[i].v != v || out[i].lado != lado;
+            if (!novo) continue;
+            if (n >= VIRADAS_MAX) n = -1;
+            else out[n++] = (virada_t){ (int8_t)v, (int8_t)lado, false };
+        }
+    } while (n >= 0 && ++caminhos < 600 && enum_proximo());
+    lance_no_maximo = maxi;
+    bonecas_ult = bon;
+    return n < 0 || caminhos >= 600 ? 0 : n;
+}
+// A Ficha Coringa vira o ultimo valido do oponente (o que ele ainda vai
+// jogar, ninguem sabe: de 0 a 30, e um numero grande), ou nada, sem valido
+// nenhum la; o Carrossel para de 1 a 8.
+static int viradas_espera(int j, int k, virada_t *out)
+{
+    const fila_t *f = &F[j];
+    if (f->escondido[k]) return viradas_oculto(j, k, out);
+    int n = 0;
+    if (f->gira[k]) {
+        for (int v = 1; v <= CARROSSEL_MAX; v++) out[n++] = (virada_t){ (int8_t)v, 0, false };
+        return n;
+    }
+    for (int v = 0; v <= 30; v++) out[n++] = (virada_t){ (int8_t)v, 0, false };
+    out[n++] = (virada_t){ 99, 0, false };
+    out[n++] = (virada_t){ 0, 0, true };
+    return n;
+}
+
+// Os anulados de j que o fim ainda pode levantar: refaz a sequencia com cada
+// jeito de cada um que espera virar (todas as combinacoes; com a Rede e dados
+// ainda por lancar, tambem parando agora) e marca os anulados agora que ficam
+// valendo em algum. A mesa volta como estava; guarda a ultima resposta (a mesa
+// pergunta a cada quadro).
+static uint32_t ia_fnv(uint32_t h, const void *p, size_t n);   // ia.inc
+static uint32_t incertos_chave(void)
+{
+    uint32_t h = 2166136261u;
+    h = ia_fnv(h, amul, sizeof amul);
+    int8_t c[2] = { calado_j, calado_k };
+    h = ia_fnv(h, c, sizeof c);
+    h = ia_fnv(h, &modo, sizeof modo);
+    for (int j = 0; j < 2; j++)
+        for (int k = 0; k < F[j].lancados && k < N_FILA; k++) {
+            const peca_t *p = peca_fila(j, k);
+            peca_t z = { 0 };
+            h = ia_fnv(h, p ? p : &z, sizeof z);
+        }
+    return h;
+}
+static uint8_t anulados_incertos(int j)
+{
+    fila_t *f = &F[j];
+    int n = f->lancados < N_FILA ? f->lancados : N_FILA;
+    uint8_t anul = 0;
+    int cortes[N_FILA], nc = 0;
+    for (int k = 0; k < n; k++) {
+        if (f->est[k] == V_ANULADO) anul |= (uint8_t)(1 << k);
+        if (corta_sequencia(j, f->est, k)) cortes[nc++] = k;
+    }
+    if (!anul || !nc) return 0;
+    static fila_t memo_f[2][2];
+    static uint32_t memo_x[2];
+    static uint8_t memo_r[2];
+    static bool memo_ok[2];
+    uint32_t x = incertos_chave();
+    if (memo_ok[j] && memo_x[j] == x && !memcmp(memo_f[j], F, sizeof F)) return memo_r[j];
+    static virada_t vir[N_FILA][VIRADAS_MAX];
+    int nv[N_FILA], combos = 1;
+    for (int c = 0; c < nc && combos > 0; c++) {
+        nv[c] = viradas_espera(j, cortes[c], vir[c]);
+        combos = nv[c] && combos * nv[c] <= 4096 ? combos * nv[c] : 0;
+    }
+    uint8_t vale = 0;
+    if (!combos) vale = anul;                    // jeitos demais para testar: todos com "?"
+    else {
+        static fila_t antes[2];
+        char ver[sizeof veredito];
+        memcpy(antes, F, sizeof F);
+        memcpy(ver, veredito, sizeof ver);
+        int vt = ver_tipo, aa = anulou_a, ab = anulou_b, res = resistiu;
+        bool vc = ver_comum;
+        uint8_t am = anulou_masc;
+        amul_t disp = am_disparou;
+        bool parar = tem_am(j, A_REDE) && f->n > n;   // a Rede, parando agora: no ultimo lancado
+        for (int m = 0; m < combos && vale != anul; m++)
+            for (int q = 0; q <= (parar ? 1 : 0); q++) {
+                for (int c = 0, r = m; c < nc; c++) {
+                    int k = cortes[c];
+                    const virada_t *w = &vir[c][r % nv[c]];
+                    r /= nv[c];
+                    bool oc = f->escondido[k];
+                    f->escondido[k] = f->curinga[k] = f->gira[k] = false;
+                    if (w->nada) { f->curinga_nada[k] = true; continue; }
+                    f->cru[k] = f->valor[k] = w->v;
+                    if (oc) { f->lado[k] = (uint8_t)w->lado; f->bomba[k] = false; }
+                    else lado_vira(j, k, w->v);
+                }
+                if (q) f->n = n;
+                refaz_sequencia(j, n);
+                for (int k = 0; k < n; k++) if ((anul >> k & 1) && f->est[k] == V_VALIDO) vale |= (uint8_t)(1 << k);
+                memcpy(F, antes, sizeof F);
+            }
+        memcpy(veredito, ver, sizeof veredito);
+        ver_tipo = vt; anulou_a = aa; anulou_b = ab; resistiu = res; anulou_masc = am; ver_comum = vc;
+        am_disparou = disp;
+    }
+    memcpy(memo_f[j], F, sizeof F);
+    memo_x[j] = x;
+    memo_r[j] = vale & anul;
+    memo_ok[j] = true;
+    return memo_r[j];
+}
+
+// O dado que acabou de pousar anulou dados que o fim ainda pode levantar
+// (anulados_incertos): o veredito diz que eles esperam o Oculto (a Ficha, o
+// Carrossel), e eles ficam sem o X; sem nada anulado de vez, sem o som de
+// anulado tambem (ver_tipo 5). So para a mesa: a IA e a previa nao passam aqui.
+static void veredito_incerto(int j)
+{
+    uint8_t caiu = anulou_masc;
+    if (anulou_a >= 0) caiu |= (uint8_t)(1 << anulou_a);
+    if (anulou_b >= 0) caiu |= (uint8_t)(1 << anulou_b);
+    uint8_t inc = anulados_incertos(j) & caiu, certo = caiu & (uint8_t)~inc;
+    if (!inc) return;
+    int pk = 0, ck = -1, nu = 0, ncerto = 0;
+    for (int k = N_FILA - 1; k >= 0; k--) {
+        if (inc >> k & 1) { pk = k; nu++; }
+        if (certo >> k & 1) { ck = k; ncerto++; }
+    }
+    int w = pk - 1;
+    while (w >= 0 && !corta_sequencia(j, F[j].est, w)) w--;
+    int c = w >= 0 ? tipo_de(j, w) : D_OCULTO;
+    const char *quem = c == D_FICHA_CORINGA ? "a Ficha Coringa" : c == D_CARROSSEL ? "o Carrossel" : "o Oculto";
+    char pre[40] = "", resto[64];
+    const char *dois = strchr(veredito, ':');
+    if (dois && dois - veredito < 28) snprintf(pre, sizeof pre, "%.*s: ", (int)(dois - veredito), veredito);
+    if (!ncerto && nu == 1)      snprintf(resto, sizeof resto, "o %d espera %s", F[j].valor[pk], quem);
+    else if (!ncerto && nu == 2) snprintf(resto, sizeof resto, "os dois esperam %s", quem);
+    else if (!ncerto)            snprintf(resto, sizeof resto, "%d dados esperam %s", nu, quem);
+    else if (ncerto == 1 && nu == 1)
+        snprintf(resto, sizeof resto, "anulou o %d; o %d espera %s", F[j].valor[ck], F[j].valor[pk], quem);
+    else snprintf(resto, sizeof resto, "%d anulado%s; %d espera%s %s", ncerto, ncerto > 1 ? "s" : "",
+                  nu, nu > 1 ? "m" : "", quem);
+    snprintf(veredito, sizeof veredito, "%s%s", pre, resto);
+    ver_comum = false;
+    if (!ncerto) ver_tipo = 5;
+    anulou_masc &= (uint8_t)~inc;
+    if (anulou_a >= 0 && (inc >> anulou_a & 1)) anulou_a = -1;
+    if (anulou_b >= 0 && (inc >> anulou_b & 1)) anulou_b = -1;
+}
+
+
 
 static void lanca_proximo(void)
 {
@@ -1524,7 +1759,7 @@ static void conclui_rodada(void)
         venc_mao = w;
         res_quem = w;
         J[outro(w)].perdidas++;                  // o Rancor conta
-        J[outro(w)].perdeu_ultima = true;        // e a Revanche do Rival
+        J[outro(w)].perdeu_ultima = true;        // e a Desforra, o Azarao e a Revanche do Rival
         J[w].perdeu_ultima = false;
         J[w].fichas += pote;
         if (casa) snprintf(aviso, sizeof aviso, "empate: a casa leva %d fichas", pote);
@@ -1769,6 +2004,7 @@ static int acha_decisivo(void)
 static int cursor_aposta(void);           // aposta.inc: onde o cursor comeca (nunca no correr)
 static void desfecho(void)
 {
+    for (int j = 0; j < 2; j++) vis_incerto[j] = anulados_incertos(j);   // seguem com "?" ate o Oculto deles mostrar
     calcula_desfecho(&resolvido, true);
     ev_decisivo = acha_decisivo();
     for (int j = 0; j < 2; j++) {
@@ -1809,6 +2045,7 @@ static void desfecho(void)
     }
     n_voo = 0;
     ev_i = 0;
+    memset(festejou, 0, sizeof festejou);
     t_fase = 0;
     t_respiro = -1;
     for (int j = 0; j < 2; j++) log_base[j] = total_visivel(j);
@@ -1910,18 +2147,25 @@ static float duracao_base(int i) { return duracao_de(&ev[i]); }
 static float duracao_evento(int i) { return duracao_base(i) + ev_intro(&ev[i]); }
 
 // Onde sai o numero flutuante de um dado (k < N_FILA) ou do placar de j: da
-// beira do lado do meio da mesa.
+// beira do lado do meio da mesa, livre do aro do dado (a moldura, o adesivo
+// em volta) e, na fila de baixo, das marcas que ficam em cima dele.
 static int flut_x(int k) { return k < N_FILA ? SLOT_X(k) : PLACAR_X; }
 static int flut_d(int j) { return j == baixo ? -1 : 1; }
 static int flut_y(int j, int k)
 {
-    int r = k < N_FILA ? R_DADO + 3 : 30;
-    return j == baixo ? zona(j) - r : zona(j) + r;
+    if (k >= N_FILA) return j == baixo ? zona(j) - 30 : zona(j) + 30;
+    return j == baixo ? zona(j) - R_DADO - 10 : zona(j) + R_DADO + 7;
 }
 static float flut_extra;                    // o evento com o Carimbo ou a Dupla Face antes: o numero espera
 static void flutua_em(int j, int k, uint16_t cor, float atraso, const char *fmt, int v)
 {
     flutua(flut_x(k), flut_y(j, k), flut_d(j), cor, atraso + flut_extra, fmt, v);
+}
+// Uma linha acima (para o meio da mesa) do que sobe do dado: o rotulo de quem
+// fez o adesivo agir (a Moldura, no pouso), junto da cifra.
+static void flutua_acima(int j, int k, uint16_t cor, float atraso, const char *fmt, int v)
+{
+    flutua(flut_x(k), flut_y(j, k) + flut_d(j) * FLUT_ALT, flut_d(j), cor, atraso + flut_extra, fmt, v);
 }
 
 // O dado k de j acabou de pousar: o que ele vale sobe dele; o que caiu com
@@ -2092,6 +2336,10 @@ static void aplica_evento(int i)
         vis_curinga[e->de_j][e->de_k] = 0;
         vis_carrossel[e->de_j][e->de_k] = 0;
         memcpy(vis_est[e->de_j], e->tem_seq ? e->seq : F[e->de_j].est, N_FILA);   // como ficou nessa hora, nao no fim de tudo
+        for (int k = 0, espera = 0; k < N_FILA; k++) {     // o "?" sai dos que nada mais espera antes
+            if (!espera) vis_incerto[e->de_j] &= (uint8_t)~(1u << k);
+            espera |= vis_oculto[e->de_j][k] | vis_curinga[e->de_j][k] | vis_carrossel[e->de_j][k];
+        }
         break;
     case EV_TREMOR:                     // o dado sacudido pousou: a sequencia do oponente refeita
         if (e->alvo_k < N_FILA) vis_tremor[e->alvo_j][e->alvo_k] = 0;

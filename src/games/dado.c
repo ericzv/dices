@@ -38,14 +38,14 @@
 // A versao do jogo, que o jogador ve na tela inicial (e o nome do .zip).
 // Cada entrega nova sobe o numero de depois do ponto (v1.1, v1.2...); uma
 // mudanca grande sobe o de antes (v2.0).
-#define DADO_VERSAO "v1.41"
+#define DADO_VERSAO "v1.61"
 
 // Regras e medidas da mesa
 #define ANTE        5                    // a entrada do comeco; depois sobe (ante_da())
 #define FICHAS_INI  100
 #define MAX_RODADAS 15
 #define MAX_COL     128            // espaco para a colecao: a bolsa nao tem limite de dados
-#define MAO         10             // espaco da mao (compra 7; 8 com a Bolsa Funda, mais o Bis)
+#define MAO         10             // espaco da mao (compra 7; 9 com a Bolsa Funda)
 #define MAO_NORMAL  7              // quantos compra da bolsa por rodada
 #define N_FILA      6              // espaco da fila: leva de 1 a 4 (5 com o Estojo de Lapis, +1 com o Bis)
 #define FILA_NORMAL 4              // quantos dados a sequencia leva
@@ -100,7 +100,7 @@
 #include "dado/menus.inc"         // a abertura e os menus
 #include "dado/tutorial.inc"      // como jogar
 #include "dado/avisos.inc"        // os avisos sobre a mesa
-#include "dado/painel_som.inc"    // o painel do som: os volumes (tecla M)
+#include "dado/painel_som.inc"    // o painel de opcoes: os volumes e as opcoes (tecla M)
 #include "dado/painel_controles.inc"   // o quadro dos controles: o que faz cada botao (tecla K)
 #include "dado/desafio.inc"       // o Modo Desafiante
 #include "dado/registro.inc"      // o registro das partidas (versao de teste): linhas na pasta "registros"
@@ -108,6 +108,7 @@
 #include "dado/quadro.inc"        // o quadro de cada fase
 #include "dado/salao.inc"         // o salao em volta da mesa (a margem da janela)
 #include "dado/teclado.inc"       // teclado e mouse
+#include "dado/sons_precisos.inc" // os sons que a cena pode pedir (a carga sob demanda)
 
 int dado_vencedor(void) { return fase == F_FIM ? venc_partida : -1; }
 

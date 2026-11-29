@@ -2,6 +2,7 @@
 // e valores exatos na fila e confere o que a regra da fila e o fim da rodada
 // fazem. Inclui o dado.c para alcancar as funcoes internas.
 #include <stdio.h>
+#include <ctype.h>
 #include "../src/games/dado.c"
 
 static uint16_t fb[GFX_W * GFX_H];
@@ -85,6 +86,18 @@ static void joga_ad(int j, int i, int v)
     f->lancados = k + 1;
     aplica_regra(j, k);
 }
+// Como joga_ad, para o Oculto, a Ficha Coringa e o Carrossel: caem virados,
+// com o curinga para cima ou girando (como pousa, fila.inc), antes da regra.
+static void joga_espera(int j, int i, int v)
+{
+    fila_t *f = &F[j];
+    int k = f->lancados, ef = TIPO[J[j].col[i].tipo].efeito;
+    if (k >= N_FILA) return;
+    f->escondido[k] = ef == EF_OCULTO;
+    f->curinga[k] = ef == EF_FICHA_CORINGA;
+    f->gira[k] = ef == EF_CARROSSEL;
+    joga_ad(j, i, v);
+}
 // Como joga_ad, mas o dado cai pela regra completa (o Calibre de antes sobe o lance).
 static void joga_ad_com(int j, int i, int v, int (*r)(int))
 {
@@ -126,6 +139,16 @@ static desfecho_t fim(void)
 {
     desfecho_t d;
     calcula_desfecho(&d, true);
+    // Nenhum aviso cortado: o texto inteiro cabe em ev[].txt. O do fim da
+    // rodada termina no numero ou fecha o parentese do "(fica ...)".
+    for (int i = 0; i < n_ev; i++) {
+        const char *t = ev[i].txt;
+        size_t n = strlen(t);
+        CONFERE(n < sizeof ev[i].txt - 1, "aviso cortado (%zu letras): %s", n, t);
+        if (ev[i].tipo == EV_MULT)
+            CONFERE(n && strstr(t, " vira ") && (strstr(t, " (fica ") || strstr(t, " (o ") ? t[n - 1] == ')' : isdigit((unsigned char)t[n - 1])),
+                    "aviso do multiplicador incompleto: %s", t);
+    }
     return d;
 }
 
@@ -323,13 +346,55 @@ static void achados_desfecho(void)
             "A06: o 2o Agnus 7 ressuscita com o 1o roubado (B %d, est %d %d %d %d)", d.total[1],
             d.est[1][0], d.est[1][1], d.est[1][2], d.est[1][3]);
 
-    // A08: o Carrasco que tirou 1, preso pela Ancora, fica; cai o menor que nao esta firme.
+    // A08: o Carrasco que tirou 1, preso pela Ancora, fica; os outros que
+    // tiraram 1 caem, e o que nao tirou 1 fica.
     achado_zera(); achado_fila(0);
-    joga(0, D_CARRASCO, 1); joga(0, D_D6, 5);
+    joga(0, D_CARRASCO, 1); joga(0, D_D6, 1); joga(0, D_D6, 5);
     F[0].ancora[0] = 1;
     d = fim();
-    CONFERE(d.est[0][0] == V_VALIDO && d.est[0][1] == V_ANULADO && d.total[0] == 1,
-            "A08: Carrasco 1 ancorado nao anula a si mesmo (est %d %d, A %d)", d.est[0][0], d.est[0][1], d.total[0]);
+    CONFERE(d.est[0][0] == V_VALIDO && d.est[0][1] == V_ANULADO && d.est[0][2] == V_VALIDO && d.total[0] == 6,
+            "A08: Carrasco 1 ancorado nao anula a si mesmo (est %d %d %d, A %d)", d.est[0][0], d.est[0][1], d.est[0][2], d.total[0]);
+    // O Carrasco com 1 anula todos os seus que tiraram 1, ele tambem; o 5 fica.
+    achado_zera(); achado_fila(0);
+    joga(0, D_CARRASCO, 1); joga(0, D_D6, 1); joga(0, D_D6, 1); joga(0, D_D6, 5);
+    d = fim();
+    CONFERE(d.est[0][0] == V_ANULADO && d.est[0][1] == V_ANULADO && d.est[0][2] == V_ANULADO && d.est[0][3] == V_VALIDO
+            && d.total[0] == 5, "Carrasco 1: devia anular os tres 1 e deixar o 5 (est %d %d %d %d, A %d)",
+            d.est[0][0], d.est[0][1], d.est[0][2], d.est[0][3], d.total[0]);
+
+    // O Carrasco olha o numero que o dado mostra: o Digital (lance escondido
+    // 1) so cai se mostrar 1; senao fica como ficaria com um d4 comum no
+    // lugar do Carrasco.
+    achado_zera(); achado_fila(0);
+    joga(0, D_D4, 1); joga(0, D_DIGITAL, 1); joga(0, D_D6, 6);
+    d = fim();
+    uint8_t dig_comum = d.est[0][1];
+    achado_zera(); achado_fila(0);
+    joga(0, D_CARRASCO, 1); joga(0, D_DIGITAL, 1); joga(0, D_D6, 6);
+    d = fim();
+    CONFERE(d.est[0][0] == V_ANULADO && d.est[0][1] == (F[0].valor[1] == 1 && dig_comum == V_VALIDO ? V_ANULADO : dig_comum),
+            "Carrasco 1: o Digital (mostra %d) (est %d %d, comum %d)", F[0].valor[1], d.est[0][0], d.est[0][1], dig_comum);
+    // Com a Prensa, o 1 vira 3: rolou 1 mas mostra 3, entao o Carrasco nao o
+    // derruba (nem a si mesmo, que tambem mostra 3).
+    achado_zera(); achado_fila(0); modo = M_DESAFIO; amul[0] = AM_BIT(A_PRENSA);
+    joga(0, D_D6, 1); joga(0, D_CARRASCO, 1); joga(0, D_D6, 5);
+    d = fim();
+    amul[0] = 0; modo = M_DOIS;
+    CONFERE(F[0].valor[0] == 3 && F[0].valor[1] == 3 && d.est[0][0] == V_VALIDO && d.est[0][1] == V_VALIDO && d.est[0][2] == V_VALIDO,
+            "Carrasco 1 com a Prensa: ninguem mostra 1, ninguem cai (valor %d %d, est %d %d %d)",
+            F[0].valor[0], F[0].valor[1], d.est[0][0], d.est[0][1], d.est[0][2]);
+    // O Carrasco com 1 antes do Gatuno derruba os 1 antes do roubo: a mira
+    // do Gatuno nao pode prometer roubo nenhum.
+    achado_zera(); achado_fila(0);
+    joga(0, D_CARRASCO, 1); joga(0, D_GATUNO, 3);
+    joga(1, D_D6, 2); joga(1, D_D6, 5);
+    {
+        uint8_t mira[2];
+        miras_agora(mira);
+        d = fim();
+        CONFERE(mira[1] == 0 && d.est[1][0] == V_VALIDO && d.est[1][1] == V_VALIDO,
+                "Carrasco 1 + Gatuno: sem roubo e sem mira no oponente (mira %d, est %d %d)", mira[1], d.est[1][0], d.est[1][1]);
+    }
 
     // A10: o roubo leva o dado como ele pontua agora - com o corte do
     // Sabotador (8 -> 4) e o -1 do Vampiro (8 -> 7) ja aplicados.
@@ -412,10 +477,10 @@ static void achados_desfecho(void)
     CONFERE(d.est[1][0] == V_VALIDO && d.est[1][1] == V_VALIDO && d.roubo_val[0] == 0,
             "A15: Seguranca ancorado segura o roubo (est %d %d, roubo %d)", d.est[1][0], d.est[1][1], d.roubo_val[0]);
 
-    // A16: o Holografico carimbado copia o Bilhete: a 1a copia dobra, a 2a (a do
-    // Carimbo) sobe so um degrau, como o Bilhete carimbado. Confete 4 e as duas
-    // copias dele pelo Holografico: 12; Bilhete 24; copia 48; copia carimbada 72
-    // (antes, x8: 96).
+    // A16: o Holografico carimbado copia o Bilhete: a 1a copia e a 2a (a do
+    // Carimbo) sobem um degrau cada, como os Bilhetes se somam. Confete 4 e as
+    // duas copias dele pelo Holografico: 12; Bilhete, copia e copia carimbada
+    // somam 12 cada: 48 (com os Bilhetes dobrando o ja dobrado, 72).
     achado_zera();
     achado_peca(0, 0, D_D6, 1, AD_CONFETE);
     achado_peca(0, 1, D_D6, 2, AD_BILHETE);
@@ -423,7 +488,355 @@ static void achados_desfecho(void)
     achado_peca(0, 3, D_D6, 4, AD_HOLOGRAFICO);
     achado_fila(0); joga_ad(0, 0, 1); joga_ad(0, 1, 2); joga_ad(0, 2, 3); joga_ad(0, 3, 4);
     d = fim();
-    CONFERE(d.semente[0] == 72, "A16: Holografico carimbado copiando o Bilhete (semente %d, esperado 72)", d.semente[0]);
+    CONFERE(d.semente[0] == 48, "A16: Holografico carimbado copiando o Bilhete (semente %d, esperado 48)", d.semente[0]);
+    {   // o aviso mais comprido do Bilhete vai inteiro, com o "(fica x4)" no fim
+        bool achou = false;
+        for (int i = 0; i < n_ev; i++)
+            achou |= strstr(ev[i].txt, "Carimbo » Holográfico, como Bilhete: bônus em dobro, +12 (fica x4)") != NULL;
+        CONFERE(achou, "A16: o aviso do Holografico carimbado devia terminar em (fica x4)");
+    }
+
+    // A Tela com Holografico copiando o Eletronico e o Lenticular: o prefixo
+    // comprido e o "(fica x5)" cabem no aviso.
+    achado_zera();
+    achado_peca(0, 0, D_D20, 3, AD_ELETRONICO);
+    achado_peca(0, 1, D_TELA, 4, AD_HOLOGRAFICO);
+    achado_peca(0, 2, D_D20, 19, AD_LENTICULAR);
+    achado_fila(0); joga_ad(0, 0, 3); joga_ad(0, 1, 4); joga_ad(0, 2, 19); joga(1, D_D4, 3);
+    d = fim();
+    {
+        int n = 0;
+        for (int i = 0; i < n_ev; i++)
+            n += strstr(ev[i].txt, "Tela em Branco » Holográfico, como ") && strstr(ev[i].txt, ": x3 no 4 (fica x") != NULL;
+        CONFERE(n == 2, "Tela + Holografico: os dois avisos com (fica xN) inteiros, achou %d", n);
+    }
+
+    // Quatro multiplicadores do fim no mesmo aviso (Dobro, Fartura, Piramide,
+    // Abre-Alas) com o Eletronico: o aviso fecha o parentese.
+    achado_zera(); modo = M_DESAFIO; amul[0] = AM_BIT(A_ABRE_ALAS) | AM_BIT(A_PIRAMIDE);
+    achado_peca(0, 0, D_D4, 2, AD_ELETRONICO);
+    achado_peca(0, 1, D_DOBRO, 3, 0);
+    achado_peca(0, 2, D_D4, 3, 0);
+    achado_peca(0, 3, D_FARTURA, 4, 0);
+    achado_fila(0); joga_ad(0, 0, 2); joga_ad(0, 1, 3); joga_ad(0, 2, 3); joga_ad(0, 3, 4); joga(1, D_D4, 3);
+    d = fim();
+    {
+        const char *t = NULL;
+        for (int i = 0; i < n_ev; i++) if (ev[i].tipo == EV_MULT) t = ev[i].txt;
+        CONFERE(t && t[strlen(t) - 1] == ')' && strstr(t, " vira "), "quatro multiplicadores: aviso %s", t ? t : "(nenhum)");
+    }
+    // Seis dados com multiplicadores diferentes: o "(o 1 fica x4, ...)" nao
+    // cabe; o aviso sai sem ele, nunca pela metade (fim() confere).
+    achado_zera(); modo = M_DESAFIO; amul[0] = AM_BIT(A_PIRAMIDE);
+    achado_peca(0, 0, D_DOBRO, 1, 0);
+    {
+        static const int v[5] = { 1, 2, 3, 4, 4 };
+        for (int i = 0; i < 5; i++) achado_peca(0, i + 1, D_D4, v[i], AD_ELETRONICO);
+        achado_fila(0); joga_ad(0, 0, 1);
+        for (int i = 0; i < 5; i++) joga_ad(0, i + 1, v[i]);
+        joga(1, D_D4, 3);
+        d = fim();
+        int n = 0;
+        for (int i = 0; i < n_ev; i++) n += ev[i].tipo == EV_MULT;
+        CONFERE(n == 1, "seis dados multiplicados: um aviso do fim, achou %d", n);
+    }
+    // Oito multiplicadores: os nomes que nao cabem viram "e mais N" e o aviso
+    // termina no numero.
+    achado_zera(); modo = M_DESAFIO; amul[0] = AM_BIT(A_PIRAMIDE) | AM_BIT(A_ABRE_ALAS);
+    J[0].perdeu_ultima = true; fichas_ini[0] = 10;
+    {
+        static const int t[6] = { D_DOBRO, D_FARTURA, D_AZARAO, D_ESPERANCA, D_PATINHOS, D_PISCA }, x[6] = { 1, 2, 2, 3, 3, 4 };
+        for (int i = 0; i < 6; i++) achado_peca(0, i, t[i], x[i], 0);
+        achado_fila(0);
+        for (int i = 0; i < 6; i++) { joga_ad(0, i, x[i]); F[0].fixo[i] = t[i] == D_PATINHOS ? 2 : 0; }
+        joga(1, D_D4, 3);
+        d = fim();
+        const char *e = NULL;
+        for (int i = 0; i < n_ev; i++) if (ev[i].tipo == EV_MULT) e = ev[i].txt;
+        CONFERE(e && strstr(e, " e mais "), "oito multiplicadores: o aviso devia dizer 'e mais': %s", e ? e : "(nenhum)");
+    }
+    fichas_ini[0] = 0;
+    amul[0] = 0; modo = M_DOIS;
+    // O Oculto escondido corta a sequencia: o dado logo depois dele nao
+    // compara com ninguem (o print do Ilusionista: d4 3, Oculto, Teimoso 1,
+    // d6 3 - antes o Teimoso anulava o d4 e ele voltava no fim). No fim o
+    // Oculto mostra o 5 e o Teimoso, que nunca cai, anula o Oculto.
+    achado_zera();
+    achado_peca(1, 0, D_COPIADOR, 3, 0);
+    achado_peca(1, 1, D_OCULTO, 5, 0);
+    achado_peca(1, 2, D_TEIMOSO, 1, 0);
+    achado_peca(1, 3, D_D6, 3, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 3);
+    joga_espera(1, 1, 5);
+    joga_ad(1, 2, 1);
+    CONFERE(F[1].est[0] == V_VALIDO && F[1].est[1] == V_ESPERA && F[1].est[2] == V_VALIDO,
+            "Oculto escondido: o Teimoso depois dele nao anula o d4 de antes (est %d %d %d)", F[1].est[0], F[1].est[1], F[1].est[2]);
+    joga_ad(1, 3, 3);
+    CONFERE(F[1].pontos == 3 + 1 + 3, "Oculto escondido: placar parcial 7, deu %d", F[1].pontos);
+    joga(0, D_D4, 3);
+    d = fim();
+    CONFERE(d.total[1] == 11 && d.est[1][0] == V_VALIDO && d.est[1][1] == V_ANULADO && d.est[1][2] == V_VALIDO,
+            "Oculto no fim: o 5 aparece e o Teimoso o anula (total %d, est %d %d %d)", d.total[1], d.est[1][0], d.est[1][1], d.est[1][2]);
+    // O aviso do dado logo depois do Oculto escondido diz que ele compara no fim.
+    achado_zera();
+    achado_peca(1, 0, D_D6, 4, 0);
+    achado_peca(1, 1, D_OCULTO, 2, 0);
+    achado_peca(1, 2, D_D6, 3, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 4);
+    joga_espera(1, 1, 2);
+    joga_ad(1, 2, 3);
+    CONFERE(F[1].est[0] == V_VALIDO && F[1].est[2] == V_VALIDO && strstr(veredito, "o Oculto pode mudar isso no fim"),
+            "depois do Oculto: o 3 nao derruba o 4 e o aviso diz que compara no fim (%s; est %d %d %d)", veredito, F[1].est[0], F[1].est[1], F[1].est[2]);
+    // Com uma Ponte entre o Oculto e o dado, o aviso ainda fala do Oculto (a
+    // regra pula a Ponte); e a Ponte logo depois dele fica com o aviso dela.
+    achado_zera();
+    achado_peca(1, 0, D_D6, 4, 0);
+    achado_peca(1, 1, D_OCULTO, 6, 0);
+    achado_peca(1, 2, D_PONTE, 1, 0);
+    achado_peca(1, 3, D_D6, 3, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 4);
+    joga_espera(1, 1, 6);
+    joga_ad(1, 2, 1);
+    CONFERE(!strstr(veredito, "pode mudar"), "a Ponte logo depois do Oculto nao diz que o Oculto a muda (%s)", veredito);
+    joga_ad(1, 3, 3);
+    CONFERE(strstr(veredito, "o Oculto pode mudar isso no fim") != NULL, "Ponte entre o Oculto e o 3: o aviso fala do Oculto (%s)", veredito);
+    // A Sanguessuga logo depois do Oculto escondido nao suga o dado de antes
+    // dele; no fim suga o Oculto.
+    achado_zera();
+    achado_peca(1, 0, D_D6, 5, 0);
+    achado_peca(1, 1, D_OCULTO, 6, 0);
+    achado_peca(1, 2, D_SANGUESSUGA, 3, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 5);
+    joga_espera(1, 1, 6);
+    joga_ad(1, 2, 3);
+    CONFERE(F[1].est[0] == V_VALIDO && F[1].est[2] == V_VALIDO, "Sanguessuga depois do Oculto: nao suga o 5 de antes (est %d %d)", F[1].est[0], F[1].est[2]);
+    joga(0, D_D4, 3);
+    d = fim();
+    CONFERE(d.est[1][0] == V_VALIDO && d.est[1][1] == V_ANULADO && d.est[1][2] == V_VALIDO,
+            "Sanguessuga depois do Oculto: no fim suga o Oculto (est %d %d %d)", d.est[1][0], d.est[1][1], d.est[1][2]);
+    // O Carrossel girando tambem corta: o 2 depois dele nao derruba o 5.
+    achado_zera();
+    achado_peca(1, 0, D_D6, 5, 0);
+    achado_peca(1, 1, D_CARROSSEL, 1, 0);
+    achado_peca(1, 2, D_D6, 2, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 5);
+    joga_espera(1, 1, 1);
+    CONFERE(F[1].gira[1] && F[1].est[1] == V_ESPERA, "o Carrossel lancado gira fora da sequencia");
+    joga_ad(1, 2, 2);
+    CONFERE(F[1].est[0] == V_VALIDO && F[1].est[2] == V_VALIDO, "Carrossel girando: o 2 depois dele nao derruba o 5 (est %d %d)", F[1].est[0], F[1].est[2]);
+    // Anulado depois do Oculto, mas so de jeito provisorio: a mesa o mostra
+    // com "?" e nao com o X (anulados_incertos). O exemplo do Ilusionista:
+    // Oculto, 2, 1 - o 1 derruba o 2. O 2 cai de qualquer jeito (pelo 1, ou
+    // no fim pelo Oculto maior que ele); o 1 volta a valer se o Oculto
+    // mostrar 3 ou mais.
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 5, 0);
+    achado_peca(1, 1, D_D6, 2, 0);
+    achado_peca(1, 2, D_D6, 1, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 5);
+    joga_ad(1, 1, 2);
+    joga_ad(1, 2, 1);
+    {
+        fila_t antes[2];
+        memcpy(antes, F, sizeof F);
+        char ver0[sizeof veredito];
+        memcpy(ver0, veredito, sizeof ver0);
+        uint8_t inc = anulados_incertos(1);
+        CONFERE(F[1].est[1] == V_ANULADO && F[1].est[2] == V_ANULADO && inc == (1 << 2),
+                "Oculto, 2, 1: so o 1 fica com '?' (o 2 cai de qualquer jeito) (incertos 0x%02x, est %d %d)", inc, F[1].est[1], F[1].est[2]);
+        CONFERE(!memcmp(antes, F, sizeof F) && !strcmp(ver0, veredito), "anulados_incertos devolve a mesa e o aviso como estavam");
+        veredito_incerto(1);
+        CONFERE(strstr(veredito, "anulou o 2; o 1 espera o Oculto") && anulou_a == 1 && anulou_b == -1 && ver_tipo == 1,
+                "Oculto, 2, 1: o aviso diz que o 1 espera o Oculto (%s; anulou %d %d, tipo %d)", veredito, anulou_a, anulou_b, ver_tipo);
+    }
+    joga(0, D_D4, 3);
+    d = fim();
+    CONFERE(d.est[1][0] == V_ANULADO && d.est[1][1] == V_ANULADO && d.est[1][2] == V_VALIDO,
+            "Oculto 5, 2, 1: no fim o 2 cai no Oculto e o 1 volta a valer (est %d %d %d)", d.est[1][0], d.est[1][1], d.est[1][2]);
+    // A Sentinela depois do Oculto cai sozinha protegendo o 4: com o Oculto
+    // maior que o 4, no fim ela vale. Nada anulado de vez: aviso sem X nem
+    // som de anulado (tipo 5).
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 6, 0);
+    achado_peca(1, 1, D_D6, 4, 0);
+    achado_peca(1, 2, D_SENTINELA, 2, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 6);
+    joga_ad(1, 1, 4);
+    joga_ad(1, 2, 2);
+    {
+        uint8_t inc = anulados_incertos(1);
+        CONFERE(F[1].est[2] == V_ANULADO && inc == (1 << 2), "Sentinela depois do Oculto: fica com '?' (incertos 0x%02x, est %d)", inc, F[1].est[2]);
+        veredito_incerto(1);
+        CONFERE(ver_tipo == 5 && strstr(veredito, "o 2 espera o Oculto") && anulou_b == -1,
+                "Sentinela depois do Oculto: o aviso diz que ela espera (%s; tipo %d)", veredito, ver_tipo);
+    }
+    // O Egoista depois do Oculto anula de vez: nada de "?".
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 6, 0);
+    achado_peca(1, 1, D_D6, 5, 0);
+    achado_peca(1, 2, D_EGOISTA, 3, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 6);
+    joga_ad(1, 1, 5);
+    joga_ad(1, 2, 3);
+    {
+        char ver0[sizeof veredito];
+        memcpy(ver0, veredito, sizeof ver0);
+        uint8_t inc = anulados_incertos(1);
+        veredito_incerto(1);
+        CONFERE(F[1].est[1] == V_ANULADO && inc == 0 && !strcmp(ver0, veredito),
+                "Egoista depois do Oculto: o 5 cai de vez, sem '?' (incertos 0x%02x, %s)", inc, veredito);
+    }
+    // A Ficha Coringa sem nada para virar (o oponente sem valido): ela cai
+    // sozinha e o de depois compara com o de antes dela. 4, Ficha, 3, 2: o 2
+    // volta a valer - fica com "?".
+    achado_zera();
+    achado_peca(1, 0, D_D6, 1, 0); achado_peca(1, 1, D_FICHA_CORINGA, 1, 0);
+    achado_peca(1, 2, D_D6, 1, 0); achado_peca(1, 3, D_D6, 1, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 4); joga_espera(1, 1, 1); joga_ad(1, 2, 3); joga_ad(1, 3, 2);
+    CONFERE(anulados_incertos(1) >> 3 & 1, "Ficha sem nada para virar: o 2 depois do 3 fica com '?' (incertos 0x%02x)", anulados_incertos(1));
+    joga(0, D_D6, 5); joga(0, D_D6, 3);
+    d = fim();
+    CONFERE(d.est[1][3] == V_VALIDO, "Ficha sem nada para virar: no fim o 2 vale (est %d)", d.est[1][3]);
+    // O adesivo do lado do Oculto: o "?" nao pode depender do que ele tirou
+    // (Transparente no lado 3: com 3 ou com 6, a mesma resposta).
+    {
+        uint8_t r[2];
+        for (int q = 0; q < 2; q++) {
+            achado_zera();
+            achado_peca(1, 0, D_OCULTO, 3, AD_TRANSPARENTE); achado_peca(1, 1, D_D6, 1, 0); achado_peca(1, 2, D_D6, 1, 0);
+            achado_fila(1);
+            joga_espera(1, 0, q ? 6 : 3); joga_ad(1, 1, 5); joga_ad(1, 2, 4);
+            r[q] = anulados_incertos(1);
+        }
+        CONFERE(r[0] == r[1] && r[0] == (1 << 2), "Oculto com Transparente: o '?' nao depende do que ele tirou (0x%02x com 3, 0x%02x com 6)", r[0], r[1]);
+    }
+    // Impermeavel no 8 do Oculto: 7, 4 depois dele - o 4 nao volta com
+    // nenhum lado de verdade (com o 8, a bolha segura o Oculto e o 7 cai).
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 8, AD_IMPERMEAVEL); achado_peca(1, 1, D_D8, 1, 0); achado_peca(1, 2, D_D6, 1, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 2); joga_ad(1, 1, 7); joga_ad(1, 2, 4);
+    {
+        int volta = 0;
+        fila_t g[2];
+        memcpy(g, F, sizeof F);
+        for (int v = 1; v <= 8; v++) {
+            F[1].escondido[0] = false; F[1].valor[0] = F[1].cru[0] = v; F[1].lado[0] = (uint8_t)v;
+            refaz_sequencia(1, 3);
+            volta |= F[1].est[2] == V_VALIDO;
+            memcpy(F, g, sizeof F);
+        }
+        CONFERE(((anulados_incertos(1) >> 2) & 1) == volta, "Impermeavel no Oculto: '?' no 4 so se ele volta (incertos 0x%02x, volta %d)", anulados_incertos(1), volta);
+    }
+    // O Calibre antes do Oculto so soma ate o maior lado: d8 vai de 2 a 8.
+    // Calibre 1, Oculto, 8, 5: o 5 nao volta com nenhum desses.
+    achado_zera();
+    achado_peca(1, 0, D_CALIBRE, 1, 0); achado_peca(1, 1, D_OCULTO, 1, 0); achado_peca(1, 2, D_D8, 1, 0); achado_peca(1, 3, D_D6, 1, 0);
+    achado_fila(1);
+    joga_ad(1, 0, 1); joga_ad_com(1, 1, 4, sempre_dois); joga_ad(1, 2, 8); joga_ad(1, 3, 5);
+    CONFERE(F[1].escondido[1] && F[1].est[3] == V_ANULADO && !(anulados_incertos(1) >> 3 & 1),
+            "Calibre antes do Oculto: o 5 cai de vez, sem '?' (incertos 0x%02x, est %d)", anulados_incertos(1), F[1].est[3]);
+    // A Rede com dados ainda por lancar: parando agora, ela segura o de antes
+    // do ultimo lancado. Oculto 4, 6, 3 (um por lancar): o 6 pode voltar.
+    achado_zera();
+    amul[1] = AM_BIT(A_REDE); modo = M_DESAFIO;
+    achado_peca(1, 0, D_OCULTO, 1, 0); achado_peca(1, 1, D_D6, 1, 0); achado_peca(1, 2, D_D6, 1, 0); achado_peca(1, 3, D_D6, 1, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 4); joga_ad(1, 1, 6);
+    F[1].idx[2] = 2; F[1].tipo[2] = D_D6; F[1].cru[2] = F[1].valor[2] = 3; F[1].lado[2] = 3; F[1].lancados = 3; F[1].n = 4;
+    F[1].idx[3] = 3; F[1].tipo[3] = D_D6;
+    aplica_regra(1, 2);
+    CONFERE(F[1].est[1] == V_ANULADO && (anulados_incertos(1) >> 1 & 1), "Rede com um por lancar: o 6 fica com '?' (est %d, incertos 0x%02x)",
+            F[1].est[1], anulados_incertos(1));
+    amul[1] = 0; modo = M_DOIS;
+    // No fim da rodada, o "?" segue ate o Oculto mostrar (vis_incerto), e
+    // sai quando o evento dele refaz a sequencia.
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 5, 0); achado_peca(1, 1, D_D6, 2, 0); achado_peca(1, 2, D_D6, 1, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 5); joga_ad(1, 1, 2); joga_ad(1, 2, 1);
+    joga(0, D_D4, 3);
+    desfecho();
+    {
+        int rv = -1;
+        for (int i = 0; i < n_ev; i++) if (ev[i].tipo == EV_REVELA && ev[i].de_j == 1) rv = i;
+        CONFERE(fase == F_EFEITOS && vis_est[1][2] == V_ANULADO && (vis_incerto[1] >> 2 & 1) && rv >= 0,
+                "no comeco do fim o 1 segue com '?' (fase %d, vis_est %d, vis_incerto 0x%02x, revela %d)", fase, vis_est[1][2], vis_incerto[1], rv);
+        if (rv >= 0) aplica_evento(rv);
+        CONFERE(vis_incerto[1] == 0 && vis_est[1][2] == V_VALIDO, "o Oculto mostrou: o '?' sai e o 1 vale (vis_incerto 0x%02x, vis_est %d)",
+                vis_incerto[1], vis_est[1][2]);
+        fase = F_JOGA; n_ev = ev_i = 0;
+    }
+    // O Oculto (d8) nao mostra 10: o 5 depois do 10 so voltaria com um Oculto
+    // maior que 10, entao cai de vez.
+    achado_zera();
+    achado_peca(1, 0, D_OCULTO, 1, 0);
+    achado_peca(1, 1, D_D12, 10, 0);
+    achado_peca(1, 2, D_D6, 5, 0);
+    achado_fila(1);
+    joga_espera(1, 0, 1);
+    joga_ad(1, 1, 10);
+    joga_ad(1, 2, 5);
+    CONFERE(F[1].est[2] == V_ANULADO && anulados_incertos(1) == 0,
+            "Oculto d8, 10, 5: o 5 so voltaria com o Oculto acima de 10 - cai de vez (incertos 0x%02x)", anulados_incertos(1));
+    // Rodada grande tambem pelos adesivos: o Holografico copiando dois
+    // Eletronicos poe um dado em x3 (sem multiplicador do fim). Um
+    // Eletronico so (x2) nao comemora.
+    achado_zera();
+    achado_peca(0, 0, D_D6, 2, AD_ELETRONICO);
+    achado_peca(0, 1, D_D6, 5, AD_HOLOGRAFICO);
+    achado_peca(0, 2, D_D6, 4, AD_ELETRONICO);
+    achado_fila(0); joga_ad(0, 0, 2); joga_ad(0, 2, 4); joga_ad(0, 1, 5); joga(1, D_D4, 3);
+    d = fim();
+    {
+        bool grande = false, mult_fim = false;
+        int x3 = 0;
+        for (int k = 0; k < N_FILA; k++) x3 += d.mult[0][k] >= 3;
+        for (int i = 0; i < n_ev; i++) { grande |= evento_grande(&ev[i]); mult_fim |= ev[i].tipo == EV_MULT; }
+        CONFERE(x3 == 1 && !mult_fim && grande, "Holografico + dois Eletronicos: um dado x3 so por adesivo devia comemorar (x3: %d, aviso do fim: %d, grande: %d)",
+                x3, mult_fim, grande);
+    }
+    achado_zera();
+    achado_peca(0, 0, D_D6, 2, AD_ELETRONICO);
+    achado_fila(0); joga_ad(0, 0, 2); joga(1, D_D4, 1);
+    d = fim();
+    {
+        bool grande = false;
+        for (int i = 0; i < n_ev; i++) grande |= evento_grande(&ev[i]);
+        CONFERE(!grande && d.mult[0][0] == 2, "um Eletronico so (x2) nao e rodada grande (x%d)", d.mult[0][0]);
+    }
+
+    // A segunda comemoracao do mesmo dado na rodada e maior (a mesa para mais
+    // tempo); outro dado chegando a x3 comemora do tamanho normal.
+    {
+        bool toff = tremor_off;
+        tremor_off = false;
+        memset(festejou, 0, sizeof festejou);
+        evento_t e1 = { .tipo = EV_MULT, .de_j = 0, .mascara = 1u << 1 };
+        e1.por_dado[1] = 3;
+        t_congela = 0; golpe_evento(&e1);
+        float p1 = t_congela;
+        t_congela = 0; e1.por_dado[1] = 4; golpe_evento(&e1);
+        float p2 = t_congela;
+        evento_t e2 = { .tipo = EV_MULT, .de_j = 0, .mascara = 1u << 1 | 1u << 2 };
+        e2.por_dado[1] = 2; e2.por_dado[2] = 3;
+        t_congela = 0; golpe_evento(&e2);
+        float p3 = t_congela;
+        CONFERE(p1 > 0 && p2 > p1 * 1.5f && fabsf(p3 - p1) < 1e-6f,
+                "comemoracao: a segunda do mesmo dado maior, a de outro dado normal (%.3f %.3f %.3f)", p1, p2, p3);
+        t_congela = 0; congela_j = -1; t_tremor = 0; t_onda = -1;
+        memset(festejou, 0, sizeof festejou);
+        tremor_off = toff;
+    }
 
     // A17: o Holografico num dado anulado que copia um Fragil nao quebra o proprio dado.
     achado_zera();
@@ -813,6 +1226,518 @@ static void achados_desfecho(void)
     limpa();
 }
 
+// A previa do poder na mao (telas.inc, previa_lados): os lados que ligam e os
+// contra o dono, com os adesivos; e nada do jogo muda (a mesa, a bolsa, os
+// sorteios, os amuletos que acenderam, as bonecas, o lance do Estilingue).
+static void previa_confere(const peca_t *q, uint32_t bom, uint32_t mau, int linha)
+{
+    J[0].n_col = 1;
+    J[0].col[0] = *q;
+    // uma mesa no meio da rodada, para ver que volta igual
+    achado_fila(0);
+    joga(0, D_D6, 5); joga(1, D_D8, 3);
+    snprintf(veredito, sizeof veredito, "antes");
+    ver_tipo = 7; anulou_a = 1; anulou_b = 2; resistiu = 3; anulou_masc = 5; ver_comum = true; primeiro = 1;
+    am_disparou = AM_BIT(A_LUVA); bonecas_ult = 0x1234; lance_no_maximo = true;
+    static fila_t f0[2]; static jogador_t j0[2]; static char v0[sizeof veredito];
+    memcpy(f0, F, sizeof F); memcpy(j0, J, sizeof J); memcpy(v0, veredito, sizeof veredito);
+    uint32_t s0 = semente, si0 = semente_ia;
+    uint32_t b, m;
+    bool tem = previa_lados(0, 0, &b, &m);
+    CONFERE(b == bom && m == mau && tem == (bom || mau),
+            "previa (linha %d, %s): liga %08x contra %08x, esperava %08x %08x", linha, TIPO[q->tipo].nome, b, m, bom, mau);
+    CONFERE(!memcmp(f0, F, sizeof F) && !memcmp(j0, J, sizeof J) && !memcmp(v0, veredito, sizeof veredito)
+            && ver_tipo == 7 && anulou_a == 1 && anulou_b == 2 && resistiu == 3 && anulou_masc == 5 && ver_comum
+            && primeiro == 1 && am_disparou == AM_BIT(A_LUVA) && bonecas_ult == 0x1234 && lance_no_maximo
+            && semente == s0 && semente_ia == si0,
+            "previa (linha %d, %s): mexeu no jogo", linha, TIPO[q->tipo].nome);
+    lance_no_maximo = false; am_disparou = 0; bonecas_ult = 0; primeiro = 0;
+}
+static void achados_previa(void)
+{
+    achado_zera();
+    static const struct { int t; int l1, a1, l2, a2; uint32_t bom, mau; } C[] = {
+        { D_CARRASCO,     0, 0, 0, 0,                         1u << 4,                 1u << 1 },
+        { D_CARRASCO,     1, AD_AVESSO, 2, AD_REMENDO,        1u << 1 | 1u << 2 | 1u << 4, 0 },
+        { D_CARRASCO,     4, AD_AVESSO, 0, 0,                 0,                       1u << 1 | 1u << 4 },
+        { D_CARRASCO,     1, AD_CHUMBO, 3, AD_REFLEXIVO,      1u << 4,                 1u << 1 },   // o Chumbo nao muda; o Reflexivo fica de fora
+        { D_TREVO,        1, AD_NOTA_DEZ, 0, 0,               1u << 1 | 1u << 4,       0 },
+        { D_TUDO_NADA,    0, 0, 0, 0,                         1u << 2,                 1u << 1 },
+        { D_VIDRO,        0, 0, 0, 0,                         0,                       1u << 1 },
+        { D_ESTILINGUE,   0, 0, 0, 0,                         1u << 1,                 0 },
+        { D_D6,           0, 0, 0, 0,                         0,                       0 },
+        { D_FICHAS,       0, 0, 0, 0,                         0,                       0 },         // nao depende do lado
+        { D_TERREMOTO,    0, 0, 0, 0,                         1u << 7 | 1u << 8,       0 },         // a semente do tremor nao conta como acaso
+        { D_LASER,        5, AD_BOMBA, 0, 0,                  1u << 6,                 0 },         // o 5 com Papel Bomba rola de novo: fora
+    };
+    for (unsigned c = 0; c < sizeof C / sizeof C[0]; c++) {
+        peca_t q; memset(&q, 0, sizeof q); q.tipo = (uint8_t)C[c].t; q.fixo = nova_peca(C[c].t).fixo;
+        if (C[c].l1) q.ad[C[c].l1 - 1] = (uint8_t)C[c].a1;
+        if (C[c].l2) q.ad[C[c].l2 - 1] = (uint8_t)C[c].a2;
+        previa_confere(&q, C[c].bom, C[c].mau, (int)c);
+    }
+    // Com a Prensa (que acende no lance de mentira e tem de apagar): o 1 vira
+    // 3 - o Carrasco segue castigando no 1, a Fartura nao liga mais no 1.
+    modo = M_DESAFIO; amul[0] = AM_BIT(A_PRENSA);
+    peca_t q; memset(&q, 0, sizeof q);
+    q.tipo = D_FARTURA; previa_confere(&q, 1u << 2, 0, 100);
+    q.tipo = D_CARRASCO; previa_confere(&q, 1u << 4, 1u << 1, 101);
+    amul[0] = 0; modo = M_DOIS;
+
+    // O relogio da volta (t_relogio vai a 0 a cada 1000 s) com o cursor parado
+    // no mesmo dado: a previa recomeca do primeiro lado, sem tempo negativo.
+    float t0 = t_relogio;
+    t_relogio = 900; previa_t(5); t_relogio = 901; previa_t(5);
+    t_relogio = 3;
+    float tv = previa_t(5);
+    bool bem = false;
+    int lado = previa_face(1u << 4, 1u << 1, tv, &bem);
+    CONFERE(tv >= 0 && lado == 4 && bem, "previa depois da volta do relogio: t %.1f, lado %d", tv, lado);
+    t_relogio = t0;
+
+    // A mira ao vivo do Carrasco com 1 nao promete o Espelho que espera: ele
+    // ainda mostra o 1 que rolou, mas vira no fim, antes do castigo.
+    achado_zera(); achado_fila(0);
+    joga(0, D_CARRASCO, 1); joga(0, D_ESPELHO, 1);
+    {
+        uint8_t mira[2] = { 0, 0 };
+        miras_agora(mira);
+        CONFERE(F[0].espera[1] && mira[0] == 1, "mira do Carrasco com o Espelho esperando: espera %d, mira %02x", F[0].espera[1], mira[0]);
+    }
+    achado_zera();
+}
+
+// A mesa em movimento (so desenho e relogios, sem regra): o balao que quebra
+// em linhas, o numero flutuante que da lugar ao menu, o aviso da ultima
+// rodada, o relogio do fim da partida, o dado que voa da mao para o lugar,
+// os rostos e as dicas com dois na mesma mesa.
+// O escuro feito por tabela (gfx_rect_alfa grande, a luz da vez dos dois)
+// tem de dar exatamente o que o gfx_mistura daria, pixel a pixel.
+static void escuro_por_tabela(void)
+{
+    static uint16_t antes[GFX_W * GFX_H], ref[GFX_W * GFX_H];
+    uint16_t *fb = display_fb();
+    uint32_t h = 12345;
+    for (int i = 0; i < GFX_W * GFX_H; i++) { h = h * 1103515245u + 12345u; fb[i] = (uint16_t)(h >> 9); }
+    memcpy(antes, fb, sizeof antes);
+    int dif = 0;
+    for (int alfa = 0; alfa <= 255; alfa += 17) {
+        uint16_t c = (uint16_t)(alfa * 257 + 99);
+        memcpy(fb, antes, sizeof antes);
+        gfx_rect_alfa(20, 30, 400, 200, c, alfa);
+        memcpy(ref, antes, sizeof ref);
+        int pct = alfa * 100 / 255;
+        for (int y = 30; y < 230; y++) for (int x = 20; x < 420; x++) ref[y * GFX_W + x] = gfx_mistura(antes[y * GFX_W + x], c, pct);
+        dif += memcmp(fb, ref, sizeof ref) != 0;
+    }
+    CONFERE(dif == 0, "gfx_rect_alfa por tabela: igual ao gfx_mistura (%d alfas diferentes)", dif);
+    // A luz da vez: forca e lugar quaisquer, contra a conta pixel a pixel.
+    vez_luz_forca = 0.8f; vez_luz_y = 140; t_hora = 0;
+    memcpy(fb, antes, sizeof antes);
+    desenha_vez_luz();
+    memcpy(ref, antes, sizeof ref);
+    for (int y = 0; y < VEZ_LUZ_H; y++)
+        for (int x = 0; x < VEZ_LUZ_W; x++) {
+            int i = (MESA_Y0 + y) * GFX_W + MESA_X0 + x;
+            if (vez_luz_escuro[y][x]) ref[i] = gfx_mistura(antes[i], C_BARRA, vez_luz_escuro[y][x]);
+        }
+    CONFERE(!memcmp(fb, ref, sizeof ref), "a luz da vez por tabela: igual ao gfx_mistura");
+    vez_luz_forca = 0;
+}
+
+static void mesa_em_movimento(void)
+{
+    // O balao do oponente: curto, numa linha; comprido, quebra nas palavras
+    // sem passar da coluna da fila dele.
+    balao_x_min = MESA_X0 + 8; balao_x_max = SLOT_X(0) - R_DADO - 10;
+    balao_t b = balao_mede(BALAO_OP_TX, "Ah.");
+    CONFERE(b.nl == 1 && b.x + b.W <= balao_x_max, "balao curto: uma linha (%d), ate %d", b.nl, b.x + b.W);
+    const char *longa = "Toquei no trevo três vezes antes de sentar, e mais uma.";
+    b = balao_mede(BALAO_OP_TX, longa);
+    CONFERE(b.nl >= 2 && b.nl <= BALAO_LINHAS, "balao comprido: quebra em %d linhas", b.nl);
+    CONFERE(b.x >= balao_x_min && b.x + b.W <= balao_x_max, "balao comprido: fica antes da fila (%d..%d, limite %d)", b.x, b.x + b.W, balao_x_max);
+    CONFERE(b.corte[0] == 0 && b.corte[b.nl] == (int)strlen(longa), "balao comprido: as linhas cobrem a fala toda");
+    for (int l = 1; l < b.nl; l++) CONFERE(longa[b.corte[l] - 1] == ' ', "balao comprido: a linha %d comeca numa palavra", l);
+    balao_x_max = 0;
+    b = balao_mede(BALAO_OP_TX, longa);
+    CONFERE(b.nl == 1, "balao sem coluna: uma linha so");
+    // O aviso do alto para na faixa de madeira: nunca desce ate os dados.
+    for (int h = 40; h <= 52; h += 12) {
+        int x, y;
+        aviso_alto_lugar(270, h, 1, &x, &y);
+        CONFERE(y >= 0 && y + h <= MESA_Y0 && x >= 0 && x + 270 <= GFX_W, "aviso do alto (h %d): em %d,%d", h, x, y);
+    }
+
+    // O numero flutuante e o menu: o numero para antes da faixa reservada;
+    // se nem parado cabe, o menu espera e o relogio do numero corre.
+    modo = M_DOIS; baixo = 0;
+    n_flut = 0; flut_pressa = false; flut_quadro = 100; flut_res_visto = 0;
+    CONFERE(flutua_reserva(FR_MENU, 170, 470, 143, 205, true), "sem numero no ar: o menu aparece");
+    flut_quadro = 200; flut_res_visto = 0;
+    flutua(300, 234, -1, C_OURO, 0, "+%d", 4);           // da fila de baixo: sobe, com folga
+    int livre = flutua_livre(&flut[0]);
+    CONFERE(livre >= 0 && livre < FLUT_SOBE, "numero da fila de baixo: anda %d antes do menu", livre);
+    CONFERE(flutua_reserva(FR_MENU, 170, 470, 143, 205, true) && !flut_pressa, "numero que cabe: o menu nao espera");
+    n_flut = 0; flut_quadro = 300; flut_res_visto = 0;
+    flutua(300, 123, 1, C_OURO, 0, "+%d", 4);            // da fila de cima, com o menu colado nela
+    CONFERE(!flutua_reserva(FR_MENU, 170, 470, 131, 193, true) && flut_pressa, "numero que nao cabe: o menu espera");
+    float t0 = flut[0].t;
+    flutua_passo(0.1f);
+    CONFERE(n_flut == 1 && flut[0].t > t0 + 0.29f && !flut_pressa, "com o menu esperando, o numero corre 3x (%.2f)", flut[0].t - t0);
+    flutua_passo(0.1f);
+    CONFERE(flut[0].t < t0 + 0.41f, "sem menu esperando, o numero volta ao passo dele");
+    for (int i = 0; i < 20 && n_flut; i++) { flut_quadro++; if (!flutua_reserva(FR_MENU, 170, 470, 131, 193, true)) flutua_passo(1 / 60.0f); }
+    CONFERE(n_flut == 0 || flut_res_visto == flut_quadro, "o menu nao espera mais que um instante");
+    flut_quadro++;
+    CONFERE(flutua_reserva(FR_MENU, 170, 470, 131, 193, true), "o numero sumiu: o menu aparece");
+    flutua(300, 123, 1, C_OURO, 0, "+%d", 2);
+    flut_quadro++;
+    CONFERE(flutua_reserva(FR_MENU, 170, 470, 131, 193, true), "menu ja na tela: um numero novo nao o esconde");
+    flutua(540, 128, 1, C_OURO, 0, "+%d", 2);            // o do placar: fora da largura do menu
+    CONFERE(flutua_livre(&flut[n_flut - 1]) == FLUT_SOBE, "numero do placar: o menu nao esta no caminho");
+    n_flut = 0; flut_res[0] = flut_res[1] = 0;
+
+    // A ultima rodada se anuncia; as outras, nao.
+    modo = M_DOIS; cpu = 0; remoto = 0;
+    CONFERE(rodada_e_ultima(MAX_RODADAS) && !rodada_e_ultima(DES_RODADAS) && !rodada_e_extra(MAX_RODADAS), "2 jogadores: a ultima e a %d", MAX_RODADAS);
+    entrada(60, 60, 0);
+    CONFERE(rodada == 2 && t_aviso_rodada <= 0, "rodada 2: sem aviso de ultima rodada");
+    rodada = MAX_RODADAS - 1; fase = F_RESULTADO;
+    nova_rodada();
+    CONFERE(rodada == MAX_RODADAS && t_aviso_rodada > 0, "ultima rodada: o aviso (%d, %.1f)", rodada, t_aviso_rodada);
+    float ta = t_aviso_rodada;
+    dado_passo(0.5f);
+    CONFERE(t_aviso_rodada < ta, "o aviso da ultima rodada passa com o tempo");
+    modo = M_DESAFIO;
+    CONFERE(rodada_e_ultima(DES_RODADAS) && rodada_e_extra(DES_RODADAS + 1) && !rodada_e_ultima(DES_RODADAS + 1), "Desafiante: a ultima e a %d, depois as extras", DES_RODADAS);
+    modo = M_DOIS;
+
+    // O relogio do fim da partida comeca do zero (o t_fase nao recomeca).
+    t_fim_partida = 7; t_fase = 3;
+    encerra(0);
+    CONFERE(fase == F_FIM && t_fim_partida == 0, "fim da partida: o relogio da cena comeca do zero");
+    dado_passo(0.25f);
+    CONFERE(t_fim_partida > 0.24f && t_fim_partida < 0.26f, "fim da partida: o relogio anda (%.2f)", t_fim_partida);
+    venc_partida = 1;
+    CONFERE(fim_letreiro_t() > FIM_LETRA_0 && !strcmp(fim_letreiro(), "DERROTA"), "o letreiro da derrota");
+    venc_partida = 2;
+    CONFERE(!strcmp(fim_letreiro(), "EMPATE"), "o letreiro do empate");
+
+    // A estampa do feltro (as casas das filas, o lugar do pote e o brasao):
+    // cada marca so com o lugar dela livre, nada fora da partida, e a mesa
+    // pronta nunca e mexida (a estampa vai numa copia).
+    {
+        static uint16_t antes[GFX_W * GFX_H];
+        int fs = fase, vz = vez, bx = baixo, md = modo, cp = cpu, feltro0 = estilo_feltro, mesa0 = estilo_mesa;
+        float tr = t_relogio, ta = t_anuncio;
+        modo = M_DOIS; cpu = 0; baixo = 0; vez = 0; t_anuncio = 0;
+        aplica_estilo(FT_VERDE, MS_NOGUEIRA);
+        fase = F_ABERTURA; mesa_feita = false; mesa();
+        memcpy(antes, mesa_pronta, sizeof antes);
+        // (um pixel de cada marca: a cantoneira da primeira casa de cada fila, o aro do pote, a ponta do losango)
+        const int m = R_DADO + 6;
+        int casa_c = (LINHA_CIMA - m) * GFX_W + SLOT_X(0) - m, casa_b = (LINHA_BAIXO - m) * GFX_W + SLOT_X(0) - m;
+        int pote_i = (CENTRO + 10) * GFX_W + POTE_X + 11, brasao_i = CENTRO * GFX_W + GFX_W / 2 - 40;
+        #define ESTAMPA_EM(f) (fase = (f), mesa_estampa(), t_relogio = fmodf(t_relogio + 2 * ESTAMPA_T, 900), mesa_estampa())
+        const uint16_t *e = ESTAMPA_EM(F_ABERTURA);
+        CONFERE(e == mesa_pronta, "estampa: fora da partida (o menu), a mesa pronta sem nada");
+        e = ESTAMPA_EM(F_ROLANDO);
+        CONFERE(e != mesa_pronta && e[casa_c] != antes[casa_c] && e[casa_b] != antes[casa_b] && e[pote_i] != antes[pote_i]
+                && e[brasao_i] != antes[brasao_i], "estampa: os dados rolando, as casas das duas filas, o lugar do pote e o brasao");
+        int marcados = 0;
+        for (int i = 0; i < GFX_W * GFX_H; i++) marcados += e[i] != antes[i];
+        CONFERE(marcados > 300 && marcados < 2500, "estampa: so uns pontos do feltro (%d)", marcados);
+        CONFERE(!memcmp(antes, mesa_pronta, sizeof antes), "estampa: a mesa pronta fica como foi pintada");
+        e = ESTAMPA_EM(F_APOSTA);
+        CONFERE(e[brasao_i] == antes[brasao_i] && e[casa_c] != antes[casa_c] && e[pote_i] != antes[pote_i],
+                "estampa: na aposta (texto e botoes no meio) o brasao sai; as casas e o pote ficam");
+        e = ESTAMPA_EM(F_JOGA);
+        CONFERE(e[brasao_i] == antes[brasao_i], "estampa: com o menu de quem joga no meio, sem brasao");
+        cpu = 1;                                 // a maquina joga com a mesa limpa
+        e = ESTAMPA_EM(F_JOGA);
+        CONFERE(anuncia_maquina() && e[brasao_i] != antes[brasao_i], "estampa: a maquina jogando (sem menu), o brasao fica");
+        cpu = 0;
+        e = ESTAMPA_EM(F_ORDEM);
+        CONFERE(e[casa_b] == antes[casa_b] && e[casa_c] != antes[casa_c] && e[brasao_i] == antes[brasao_i],
+                "estampa: montando, as casas somem da linha de quem monta (a de baixo) e ficam na outra");
+        vez = 1;
+        e = ESTAMPA_EM(F_ORDEM);
+        CONFERE(e[casa_c] == antes[casa_c] && e[casa_b] != antes[casa_b], "estampa: e da de cima, quando quem monta e o de cima");
+        vez = 0;
+        fase = F_ROLANDO; mesa_estampa(); t_relogio = fmodf(t_relogio + 2 * ESTAMPA_T, 900); mesa_estampa();
+        fase = F_APOSTA; mesa_estampa(); t_relogio += ESTAMPA_T / 2;
+        e = mesa_estampa();
+        int meio = 0, cheio = 0;
+        for (int x = GFX_W / 2 - 40; x <= GFX_W / 2 + 40; x++)
+            for (int y = CENTRO - 20; y <= CENTRO + 20; y++) meio += e[y * GFX_W + x] != antes[y * GFX_W + x];
+        t_relogio += 2 * ESTAMPA_T;
+        e = ESTAMPA_EM(F_ROLANDO);
+        for (int x = GFX_W / 2 - 40; x <= GFX_W / 2 + 40; x++)
+            for (int y = CENTRO - 20; y <= CENTRO + 20; y++) cheio += e[y * GFX_W + x] != antes[y * GFX_W + x];
+        CONFERE(meio > cheio / 5 && meio < cheio * 4 / 5, "estampa: o brasao sai no pontilhado (%d de %d pontos no meio do caminho)", meio, cheio);
+        for (int f = F_PREMIO; f <= F_LOJA; f++) {
+            if (f != F_PREMIO && f != F_FIM && f != F_LOJA) continue;
+            e = ESTAMPA_EM(f);
+            CONFERE(e == mesa_pronta, "estampa: nada no premio, no fim da partida nem na loja (fase %d)", f);
+        }
+        aplica_estilo(FT_GALAXIA, MS_NOGUEIRA);  // um feltro com desenho proprio no meio
+        fase = F_ROLANDO; mesa_feita = false; mesa();
+        memcpy(antes, mesa_pronta, sizeof antes);
+        e = ESTAMPA_EM(F_ROLANDO);
+        CONFERE(e[casa_c] != antes[casa_c] && e[brasao_i] == antes[brasao_i], "estampa: no feltro Galaxia, as casas sim, o brasao nao");
+        #undef ESTAMPA_EM
+        aplica_estilo(feltro0, mesa0);
+        fase = F_ABERTURA; mesa_estampa(); t_relogio = fmodf(t_relogio + 2 * ESTAMPA_T, 900); mesa_estampa();
+        fase = fs; vez = vz; baixo = bx; modo = md; cpu = cp; t_relogio = tr; t_anuncio = ta;
+        mesa_feita = false;
+    }
+
+    // O lance da aposta: a etiqueta guarda o botao apertado, fica enquanto a
+    // aposta durar, some depois, nao entra na coluna do pote e da a vez ao
+    // numero que sobe do placar.
+    {
+        int fs = fase, md = modo, cp = cpu, bx = baixo;
+        modo = M_DOIS; cpu = 0; baixo = 0;
+        lance_marca(0, OP_APOSTAR25, "apostou %d", 25);
+        lance_marca(1, OP_PASSAR, "passou", 0);
+        CONFERE(lance_op[0] == OP_APOSTAR25 && lance_op[1] == OP_PASSAR && !strcmp(lance_txt[0], "apostou 25") && t_lance[1] == LANCE_T,
+                "lance: a etiqueta guarda o texto e o botao apertado");
+        fase = F_APOSTA;
+        for (int i = 0; i < 300; i++) dado_passo(1 / 60.0f);
+        CONFERE(fase == F_APOSTA && t_lance[0] > 0 && t_lance[0] <= LANCE_FICA && t_lance[1] > 0,
+                "lance: fica enquanto a aposta durar (%.2f depois de 5 s)", t_lance[0]);
+        for (int j = 0; j < 2; j++) {
+            int x, y, w;
+            lance_caixa(j, &x, &y, &w);
+            CONFERE(x + w <= PLACAR_X + 32 && x + w < POTE_X - 12, "lance: a etiqueta de %d nao entra na coluna do pote (vai ate %d)", j, x + w);
+            CONFERE(j == baixo ? y + LANCE_H <= zona(j) - 24 + 2 : y >= zona(j) + 24 - 2, "lance: presa na beira de dentro do placar de %d (y %d)", j, y);
+        }
+        int x, y, w;
+        lance_caixa(0, &x, &y, &w);
+        n_flut = 0;
+        CONFERE(!lance_sob_numero(x, y, w), "lance: sem numero subindo, a etiqueta aparece");
+        flutua(PLACAR_X, zona(0) - 30, -1, C_OURO, 0, "+%d", 4);
+        CONFERE(n_flut == 1 && lance_sob_numero(x, y, w), "lance: o numero que sobe do placar passa na frente");
+        flut[0].atraso = 0.5f;
+        CONFERE(!lance_sob_numero(x, y, w), "lance: o numero que ainda nao saiu nao esconde a etiqueta");
+        n_flut = 0;
+        flutua(SLOT_X(0), zona(0) - R_DADO - 10, -1, C_OURO, 0, "+%d", 4);
+        CONFERE(!lance_sob_numero(x, y, w), "lance: o numero de um dado longe dela nao a esconde");
+        n_flut = 0;
+        fase = F_FIM;
+        for (int i = 0; i < 60; i++) dado_passo(1 / 60.0f);
+        CONFERE(t_lance[0] <= 0 && t_lance[1] <= 0, "lance: acabada a aposta, a etiqueta some (%.2f)", t_lance[0]);
+        fase = fs; modo = md; cpu = cp; baixo = bx;
+    }
+
+    // O dado escolhido voa da mao para o lugar (e volta): nunca nos dois.
+    for (int i = 0; i < MAO; i++) { ordv_ord[i] = -1; ordv_desde[i] = -1; }
+    t_relogio = 10;
+    int de = -1;
+    CONFERE(ordem_voo(0, -1, &de) == 0, "na mao: parado");
+    float q = ordem_voo(0, 2, &de);
+    CONFERE(q > 0 && q < 0.05f && de == 2, "escolhido: ja sai da mao para o lugar 3 (%.2f, %d)", q, de);
+    t_relogio = 10 + ORD_VOO_T / 2;
+    q = ordem_voo(0, 2, &de);
+    CONFERE(q > 0.4f && q < 0.6f && de == 2, "no meio do voo (%.2f)", q);
+    t_relogio = 10 + ORD_VOO_T + 0.01f;
+    CONFERE(ordem_voo(0, 2, &de) == 1, "chegou ao lugar");
+    CONFERE(ordem_voo(0, 1, &de) == 1 && de == 1, "so mudou de lugar: nao voa");
+    q = ordem_voo(0, -1, &de);
+    CONFERE(q < 1 && q > 0.95f && de == 1, "tirado: ja volta do lugar 2 (%.2f, %d)", q, de);
+    t_relogio += ORD_VOO_T / 2;
+    q = ordem_voo(0, -1, &de);
+    CONFERE(q > 0.4f && q < 0.6f && de == 1, "voltando (%.2f)", q);
+    t_relogio += ORD_VOO_T;
+    CONFERE(ordem_voo(0, -1, &de) == 0, "de volta na mao");
+
+    // Dois na mesma mesa: o rosto de cada um e as dicas do controle de quem joga.
+    perfil_t guarda[N_PERFIS];
+    int pa = perfil_atual;
+    memcpy(guarda, perfis, sizeof guarda);
+    memset(perfis, 0, sizeof perfis);
+    perfil_atual = -1;
+    int dp[2] = { dois_perfil[0], dois_perfil[1] };
+    dois_perfil[0] = dois_perfil[1] = -1;
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == -1, "sem perfil: os dois com a silhueta");
+    CONFERE(!strcmp(dois_nome(0), "VISITANTE 1") && !strcmp(dois_nome(1), "VISITANTE 2"), "dois visitantes: 1 e 2");
+    snprintf(perfis[1].nome, sizeof perfis[1].nome, "ANA"); perfis[1].avatar = 3;
+    perfil_atual = 1;
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == -1, "o perfil em uso nao entra sozinho: so o escolhido");
+    dois_perfil[1] = 1;
+    CONFERE(retrato_dois(0) == -1 && retrato_dois(1) == RETRATO_AVATAR + 3, "o JOGADOR 2 escolheu a ANA: o avatar dela");
+    CONFERE(!strcmp(dois_nome(0), "VISITANTE") && !strcmp(dois_nome(1), "ANA"), "um visitante so: sem numero (%s, %s)", dois_nome(0), dois_nome(1));
+    snprintf(perfis[0].nome, sizeof perfis[0].nome, "BIA"); perfis[0].avatar = 5;
+    dois_perfil[0] = 0;
+    CONFERE(retrato_dois(0) == RETRATO_AVATAR + 5 && retrato_dois(1) == RETRATO_AVATAR + 3, "dois perfis: cada um com o seu");
+    dois_perfil[0] = 2;
+    CONFERE(retrato_dois(0) == -1 && !strcmp(dois_nome(0), "VISITANTE"), "o perfil apagado vira visitante");
+    // A tela da escolha: o JOGADOR 1, depois o 2; o mesmo perfil nao vale
+    // para os dois; a ultima escolha volta na proxima vez.
+    {
+        int fase0 = fase, modo0 = modo;
+        bool pl0 = perfis_lidos;
+        salva_apaga("dois");
+        perfis_lidos = true;
+        dois_abre();
+        CONFERE(fase == F_DOIS && dois_vez == 0 && dois_perfil[0] == 1 && dois_perfil[1] == 0 && dois_cur == 1,
+                "a primeira vez: o perfil em uso no JOGADOR 1, o outro no 2 (%d, %d, card %d)", dois_perfil[0], dois_perfil[1], dois_cur);
+        trata_tecla(KEY_LEFT);                           // BIA (0), ANA (1), visitante (2)
+        CONFERE(dois_cur == 0, "a seta anda pelos cards");
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_DOIS && dois_vez == 1 && dois_perfil[0] == 0 && dois_perfil[1] == -1 && dois_cur == 2,
+                "o JOGADOR 1 pegou a BIA: o 2, que estava nela, cai no visitante (card %d)", dois_cur);
+        trata_tecla(KEY_RIGHT);
+        CONFERE(dois_cur == 1, "a seta pula o card do JOGADOR 1 (%d)", dois_cur);
+        trata_tecla(KEY_RIGHT); trata_tecla(KEY_RIGHT);
+        CONFERE(dois_cur == 1, "e da a volta sem parar nele (%d)", dois_cur);
+        trata_tecla('1');
+        CONFERE(fase == F_DOIS && dois_perfil[1] == -1, "nem pelo numero o JOGADOR 2 pega o perfil do 1");
+        trata_esc();
+        CONFERE(fase == F_DOIS && dois_vez == 0 && dois_cur == 0, "ESC: de volta ao JOGADOR 1");
+        trata_tecla(KEY_ENTER); trata_tecla(KEY_LEFT);   // de novo a BIA; o 2 vai do visitante para a ANA
+        CONFERE(dois_vez == 1 && dois_cur == 1, "o JOGADOR 2 na ANA (%d)", dois_cur);
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_DOIS, "o ENTER logo depois da troca nao escolhe pelo JOGADOR 2 (o toque duplo)");
+        dado_passo(0.35f);
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_LOJA && modo == M_DOIS && !strcmp(J[0].nome, "BIA") && !strcmp(J[1].nome, "ANA")
+                && J[0].cor == C_CELESTE && J[1].cor == C_ROSA, "a partida abre com os nomes dos perfis e as cores de sempre (%s, %s)", J[0].nome, J[1].nome);
+        dois_perfil[0] = dois_perfil[1] = -1;
+        dois_abre();
+        CONFERE(dois_perfil[0] == 0 && dois_perfil[1] == 1 && dois_cur == 0, "a ultima escolha volta escolhida");
+        trata_tecla(KEY_RIGHT); trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);   // o 1 visitante
+        dado_passo(0.35f); trata_tecla(KEY_RIGHT); trata_tecla(KEY_ENTER);        // e o 2 tambem (da ANA para o visitante)
+        CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "VISITANTE 1") && !strcmp(J[1].nome, "VISITANTE 2"),
+                "os dois podem ser visitantes (%s, %s)", J[0].nome, J[1].nome);
+        // No toque (ou no clique): o card escolhe, o do JOGADOR 1 fica apagado
+        // para o 2, e o lugar do JOGADOR 1 volta a escolha dele.
+        {
+            int mx0 = mouse_x, my0 = mouse_y;
+            dois_abre(); dado_desenha();
+            dado_mouse(256 + 64, 120, 3);                // os cards: BIA (x 114), ANA (256), visitante (398)
+            CONFERE(fase == F_DOIS && dois_vez == 1 && dois_perfil[0] == 1, "o toque no card escolhe: o JOGADOR 1 e a ANA (%d)", dois_perfil[0]);
+            dado_desenha();
+            dado_mouse(256 + 64, 120, 3);
+            CONFERE(fase == F_DOIS && dois_vez == 1, "o card do JOGADOR 1 nao aceita o toque do 2");
+            dado_mouse(GFX_W / 2 - 100, 240, 3);
+            CONFERE(fase == F_DOIS && dois_vez == 0, "o toque no lugar do JOGADOR 1: ele escolhe de novo");
+            dado_desenha(); dado_mouse(256 + 64, 120, 3);
+            dado_passo(0.35f);
+            dado_desenha(); dado_mouse(398 + 64, 120, 3);
+            CONFERE(fase == F_LOJA && !strcmp(J[0].nome, "ANA") && !strcmp(J[1].nome, "VISITANTE"), "pelo toque: %s e %s", J[0].nome, J[1].nome);
+            mouse_x = mx0; mouse_y = my0; armada.ativo = false;
+        }
+        memset(perfis[1].nome, 0, sizeof perfis[1].nome);                         // a ANA apagada
+        dois_perfil[0] = 0; dois_perfil[1] = 1; dois_grava();
+        dois_abre();
+        CONFERE(dois_perfil[0] == 0 && dois_perfil[1] == -1, "o perfil apagado nao volta escolhido");
+        trata_esc();
+        CONFERE(fase == F_ABERTURA && menu_cur == MN_DOIS, "ESC no JOGADOR 1: de volta ao menu");
+        memset(perfis, 0, sizeof perfis);                // sem perfil nenhum: um ENTER so
+        dois_abre();
+        CONFERE(fase == F_DOIS && dois_perfil[0] == -1 && dois_perfil[1] == -1 && dois_cur == 0, "sem perfis: os dois visitantes");
+        trata_tecla(KEY_ENTER);
+        CONFERE(fase == F_LOJA && modo == M_DOIS && !strcmp(J[0].nome, "VISITANTE 1"), "sem perfis: um ENTER comeca");
+        salva_apaga("dois");
+        fase = fase0; modo = modo0; perfis_lidos = pl0;
+    }
+    dois_perfil[0] = dp[0]; dois_perfil[1] = dp[1];
+    memcpy(perfis, guarda, sizeof guarda);
+    perfil_atual = pa;
+    modo = M_DOIS; cpu = 0; fase = F_JOGA; vez = 1; ctrl_aberto = false;
+    dado_controle(CONTROLE_XBOX); dado_controle_de(0, CONTROLE_XBOX); dado_controle_de(1, CONTROLE_PS);
+    CONFERE(dica_estilo() == CONTROLE_PS, "dois controles, vez do JOGADOR 2: as dicas do controle dele");
+    vez = 0;
+    CONFERE(dica_estilo() == CONTROLE_XBOX, "dois controles, vez do JOGADOR 1: as dicas do controle dele");
+    vez = 1; dado_controle_de(0, CONTROLE_NENHUM);
+    CONFERE(dica_estilo() == CONTROLE_XBOX, "um controle so: as dicas do ultimo usado");
+    dado_controle_de(0, CONTROLE_XBOX); dado_controle(CONTROLE_NENHUM);
+    CONFERE(dica_estilo() == CONTROLE_NENHUM, "no teclado: as dicas mostram as teclas");
+    modo = M_UM; dado_controle(CONTROLE_XBOX);
+    CONFERE(dica_estilo() == CONTROLE_XBOX, "fora dos 2 jogadores: o ultimo controle usado");
+    dado_controle(CONTROLE_NENHUM); dado_controle_de(0, CONTROLE_NENHUM); dado_controle_de(1, CONTROLE_NENHUM);
+    modo = M_DOIS;
+
+    // A vinheta do dado muito bom: valendo 10 pontos ou mais, ou a face
+    // maxima de um dado de 8 lados ou mais; nunca um dado anulado, nem na hora
+    // da verdade, nem no online. E o veredito espera a luz voltar.
+    {
+        int modo0 = modo, fase0 = fase, hora0 = hora, vez0 = vez, cpu0 = cpu;
+        modo = M_DOIS; cpu = 0; hora = 0; t_vinheta = -1;
+        limpa(); joga(0, D_D6, 6);
+        CONFERE(!dado_muito_bom(0, 0), "vinheta: o 6 do D6 nao e muito bom (face maxima so de D8 em diante)");
+        limpa(); joga(0, D_D8, 8);
+        CONFERE(dado_muito_bom(0, 0), "vinheta: o 8 do D8 (face maxima)");
+        limpa(); joga(0, D_D8, 7);
+        CONFERE(!dado_muito_bom(0, 0), "vinheta: o 7 do D8 nao");
+        limpa(); joga(0, D_D12, 10);
+        CONFERE(dado_muito_bom(0, 0), "vinheta: o 10 do D12 (10 pontos)");
+        limpa(); joga(0, D_D20, 9);
+        CONFERE(!dado_muito_bom(0, 0), "vinheta: o 9 do D20 nao");
+        limpa(); joga(0, D_D20, 12); joga(0, D_D20, 5);             // o segundo nao subiu: os dois anulados
+        CONFERE(F[0].est[0] == V_ANULADO || F[0].est[1] == V_ANULADO, "vinheta: a mesa do teste tem um anulado");
+        for (int k = 0; k < 2; k++)
+            if (F[0].est[k] != V_VALIDO) CONFERE(!dado_muito_bom(0, k), "vinheta: dado anulado nunca (posicao %d)", k);
+        limpa(); joga(1, D_D20, 20);
+        CONFERE(dado_muito_bom(1, 0), "vinheta: vale para o oponente tambem");
+        vinheta_pouso(1, 0);
+        CONFERE(t_vinheta == 0 && vinheta_j == 1 && vinheta_k == 0, "vinheta: o pouso a acende");
+        CONFERE(vinheta_env() == 0 && vinheta_pop(1, 0) == 0 && vinheta_pop(0, 0) == 0, "vinheta: comeca do zero");
+        t_vinheta = 0.5f;
+        CONFERE(vinheta_env() == 1 && vinheta_pop(1, 0) > 0.2f && vinheta_pop(1, 1) == 0, "vinheta: no meio, a luz inteira e so o dado dela maior");
+        // o veredito espera: com a luz acesa, a fase nao anda; apagada, anda
+        fase = F_VEREDITO; vez = 1; ver_tipo = 0; t_fase = 5; F[1].n = 2; F[1].lancados = 1; t_vinheta = 1.0f;
+        dado_passo(1 / 60.0f);
+        CONFERE(fase == F_VEREDITO && t_vinheta > 1.0f, "vinheta: o veredito espera a luz (fase %d)", fase);
+        for (int i = 0; i < 200 && fase == F_VEREDITO; i++) dado_passo(1 / 60.0f);
+        CONFERE(fase != F_VEREDITO && t_vinheta < 0, "vinheta: a luz volta e o jogo segue (fase %d, t %.2f)", fase, t_vinheta);
+        // uma tecla no veredito apaga a luz junto
+        fase = F_VEREDITO; t_fase = 0; t_vinheta = 0.3f; F[1].lancados = 1;
+        trata_tecla(KEY_ENTER);
+        CONFERE(t_vinheta < 0, "vinheta: a tecla que adianta o veredito apaga a luz");
+        t_vinheta = -1; hora = 1;
+        vinheta_pouso(1, 0);
+        CONFERE(t_vinheta < 0, "vinheta: na hora da verdade nao entra");
+        hora = 0; modo = M_ONLINE;
+        vinheta_pouso(1, 0);
+        CONFERE(t_vinheta < 0, "vinheta: no online nao entra");
+        modo = modo0; fase = fase0; hora = hora0; vez = vez0; cpu = cpu0; t_vinheta = -1;
+        limpa();
+    }
+    // A fala fica na mesa pelo tamanho dela (em letras, com acento contando uma).
+    CONFERE(fabsf(fala_tempo("Ah.") - (FALA_BASE + 3 * FALA_LETRA)) < 0.001f, "fala curta: %.2f s", fala_tempo("Ah."));
+    CONFERE(fabsf(fala_tempo("É") - (FALA_BASE + FALA_LETRA)) < 0.001f, "fala: a letra acentuada conta uma (%.2f s)", fala_tempo("É"));
+    CONFERE(fala_tempo("5º andar. Meus clientes começam a apostar em você.") > 4.5f, "fala comprida do chefe: fica mais (%.2f s)",
+            fala_tempo("5º andar. Meus clientes começam a apostar em você."));
+    CONFERE(fala_tempo("Toquei no trevo três vezes antes de sentar, e mais uma, e outra, e outra.") == FALA_TETO, "fala: o teto");
+    // A virada: a cara virada so aparece depois do instante da virada, dentro do anuncio.
+    t_virada = VIRADA_DUR;
+    CONFERE(!virada_a_vista(), "virada: no comeco do anuncio o chefe ainda esta calmo");
+    t_virada = VIRADA_DUR - VIRADA_TV - 0.01f;
+    CONFERE(virada_a_vista(), "virada: depois do instante, a cara virada");
+    t_virada = 0;
+    CONFERE(virada_a_vista(), "virada: acabado o anuncio, a cara virada fica");
+}
+
+// A linha da opcao o no painel de opcoes agora (-1: nao esta nele).
+static int som_linha_de(int o)
+{
+    int op[OP_N], n = som_opcoes(op);
+    for (int i = 0; i < n; i++) if (op[i] == o) return SOM_CANAIS + i;
+    return -1;
+}
+
+// A janela de mentira do teste do painel de opcoes (dado_janela).
+static bool jt_cheia;
+static int  jt_mesa;
+static bool jt_e_cheia(void) { return jt_cheia; }
+static void jt_alterna(void) { jt_cheia = !jt_cheia; }
+static int  jt_mesa_agora(void) { return jt_mesa; }
+static void jt_muda(int d) { jt_mesa += d; if (jt_mesa < 50) jt_mesa = 50; if (jt_mesa > 100) jt_mesa = 100; }
+
+// Os dados que ja vem da loja com adesivos deles (o Adesivado e a Colcha de Retalhos).
+static bool vem_adesivado(int t) { return t == D_ADESIVADO || t == D_MAIS_ADESIVADO || t == D_COLCHA; }
 int main(void)
 {
     natal_forcado = 0;                   // a epoca nao depende do dia em que o teste roda
@@ -1172,8 +2097,8 @@ int main(void)
     entrada(0, 0, 200);
     CONFERE(fase == F_FIM && venc_partida == 2, "os dois zerados: devia empatar (%d)", venc_partida);
 
-    // ---- Multiplicadores se somam -------------------------------------
-    // Dobro antes: x2. Dobro e Fartura no mesmo dado de 2: x2 + x2 = x4.
+    // ---- Multiplicadores se somam pelo que passa de x1 -----------------
+    // Dobro antes: x2. Dobro e Fartura no mesmo dado de 2: x2 + x2 = x3.
     limpa();
     joga(0, D_DOBRO, 1);
     joga(0, D_D6, 5);
@@ -1184,8 +2109,8 @@ int main(void)
     joga(0, D_DOBRO, 1);
     joga(0, D_D4, 2);
     d = fim();
-    // Fartura 1 (x2 = 2), Dobro 1 (x2 = 2), d4 2: Dobro + Fartura = x4 = 8.
-    CONFERE(d.total[0] == 2 + 2 + 8, "Dobro + Fartura: esperava 12, deu %d", d.total[0]);
+    // Fartura 1 (x2 = 2), Dobro 1 (x2 = 2), d4 2: Dobro + Fartura = x3 = 6.
+    CONFERE(d.total[0] == 2 + 2 + 6, "Dobro + Fartura: esperava 10, deu %d", d.total[0]);
     // Com o Tudo ou Nada 2 junto: +5 em cada dado, antes dos multiplicadores.
     limpa();
     joga(0, D_TUDO_NADA, 2);
@@ -1193,8 +2118,8 @@ int main(void)
     joga(0, D_DOBRO, 2);
     joga(0, D_D4, 2);
     d = fim();
-    // Cada um vale 2 + 5 = 7; Fartura x2 em todos (sao todos 2); o d4 ainda x2 do Dobro: x4.
-    CONFERE(d.total[0] == 14 + 14 + 14 + 28, "Tudo ou Nada 2 com multiplicadores: esperava 70, deu %d", d.total[0]);
+    // Cada um vale 2 + 5 = 7; Fartura x2 em todos (sao todos 2); o d4 ainda x2 do Dobro: x3.
+    CONFERE(d.total[0] == 14 + 14 + 14 + 21, "Tudo ou Nada 2 com multiplicadores: esperava 63, deu %d", d.total[0]);
 
     // ---- Tudo ou Nada: 2 da +5 em cada dado seu; 1 tira 5 de cada ----------
     limpa();
@@ -1274,7 +2199,7 @@ int main(void)
     for (int i = 0; i < (int)sizeof VITRINE; i++)
         CONFERE(TIPO[VITRINE[i]].preco > 0, "%s esta na loja sem preco", TIPO[VITRINE[i]].nome);
 
-    // ---- Dados novos: Sentinela, Vidro, Ferreiro, Cobrador, ... -----------
+    // ---- Dados novos: Sentinela, Vidro, Ferreiro, Pobreza, ... ------------
     {
         desfecho_t d;
         // Sentinela cai sozinha: o 6 de antes continua valendo.
@@ -1390,17 +2315,17 @@ int main(void)
         d = fim();
         CONFERE(d.total[0] == 18, "Ferreiro + Dobro: esperava 18, deu %d", d.total[0]);
 
-        // Cobrador: +4 se o oponente comecou a rodada com mais fichas.
+        // Pobreza: +4 se o oponente comecou a rodada com mais fichas.
         limpa();
         fichas_ini[0] = 50; fichas_ini[1] = 80;
         joga(0, D_COBRADOR, 3);
         d = fim();
-        CONFERE(d.total[0] == 7, "Cobrador cobrando: esperava 7, deu %d", d.total[0]);
+        CONFERE(d.total[0] == 7, "Pobreza rendendo: esperava 7, deu %d", d.total[0]);
         limpa();
         fichas_ini[0] = 80; fichas_ini[1] = 50;
         joga(0, D_COBRADOR, 3);
         d = fim();
-        CONFERE(d.total[0] == 3, "Cobrador sem cobrar: esperava 3, deu %d", d.total[0]);
+        CONFERE(d.total[0] == 3, "Pobreza sem render: esperava 3, deu %d", d.total[0]);
         fichas_ini[0] = fichas_ini[1] = 0;
 
         // Misericordioso: +2 por dado seu anulado.
@@ -1662,10 +2587,10 @@ int main(void)
         bool aviso = false;
         for (int i = 0; i < n_ev; i++) aviso |= ev[i].tipo == EV_AVISO && (ev[i].am >> A_SAIDEIRA & 1);
         CONFERE(aviso, "Saideira: sem o aviso de tudo de novo");
-        limpa(); amul[0] = 1u << A_SAIDEIRA | 1u << A_ABRE_ALAS;     // x2 de novo: x4
+        limpa(); amul[0] = 1u << A_SAIDEIRA | 1u << A_ABRE_ALAS;     // x2 de novo: x3
         joga(0, D_D6, 4);
         d = fim();
-        CONFERE(d.total[0] == 16, "Saideira com Abre-Alas: esperava 16, deu %d", d.total[0]);
+        CONFERE(d.total[0] == 12, "Saideira com Abre-Alas: esperava 12, deu %d", d.total[0]);
         limpa(); amul[0] = 1u << A_SAIDEIRA;                         // nada para repetir: nem o aviso
         joga(0, D_D6, 4);
         d = fim();
@@ -1967,17 +2892,42 @@ int main(void)
         joga(1, D_D12, 9);
         d = fim();
         CONFERE(d.total[1] == 9, "Sabotador 4: esperava 9, deu %d", d.total[1]);
-        // Azarao: comecou atras em fichas, x2.
+        // Azarao: perdeu a rodada anterior, x2. Atras em fichas nao conta mais.
+        limpa();
+        J[0].perdeu_ultima = true;
+        joga(0, D_AZARAO, 3);
+        d = fim();
+        CONFERE(d.total[0] == 6, "Azarao depois de perder: esperava 6, deu %d", d.total[0]);
+        J[0].perdeu_ultima = false;
         limpa();
         fichas_ini[0] = 30; fichas_ini[1] = 50;
         joga(0, D_AZARAO, 3);
         d = fim();
-        CONFERE(d.total[0] == 6, "Azarao atras: esperava 6, deu %d", d.total[0]);
+        CONFERE(d.total[0] == 3, "Azarao atras em fichas, sem ter perdido: esperava 3, deu %d", d.total[0]);
         fichas_ini[0] = fichas_ini[1] = 0;
         limpa();
+        J[1].perdeu_ultima = true;
         joga(0, D_AZARAO, 3);
         d = fim();
-        CONFERE(d.total[0] == 3, "Azarao empatado: esperava 3, deu %d", d.total[0]);
+        CONFERE(d.total[0] == 3, "Azarao: quem perdeu foi o oponente, esperava 3, deu %d", d.total[0]);
+        J[1].perdeu_ultima = false;
+        // O dado da mao que nao rende agora fica apagado, e a dica diz por que.
+        {
+            int rod = rodada;
+            rodada = 2; fichas_ini[0] = 31; fichas_ini[1] = 24; J[0].perdeu_ultima = false;
+            const char *m = poder_desligado(0, D_COBRADOR);
+            CONFERE(!poder_desligado(0, D_FICHAS) && m && !strcmp(m, "Você tem mais fichas que o oponente"),
+                    "na frente: a Riqueza rende, a Pobreza nao (%s)", m ? m : "-");
+            m = poder_desligado(0, D_AZARAO);
+            CONFERE(m && !strcmp(m, "Você não perdeu a rodada anterior"), "Azarao sem ter perdido: %s", m ? m : "-");
+            J[0].perdeu_ultima = true;
+            CONFERE(!poder_desligado(0, D_AZARAO) && !poder_desligado(0, D_D6), "Azarao depois de perder: rende");
+            J[0].perdeu_ultima = false; rodada = 1; fichas_ini[1] = 31;
+            m = poder_desligado(0, D_FICHAS);
+            CONFERE(m && !strcmp(m, "Você e o oponente têm o mesmo número de fichas") && poder_desligado(0, D_COBRADOR)
+                    && !strcmp(poder_desligado(0, D_AZARAO), "É a primeira rodada da partida"), "empate na 1a rodada: %s", m ? m : "-");
+            fichas_ini[0] = fichas_ini[1] = 0; rodada = rod;
+        }
         // Ampulheta: +1 a cada 3 rodadas jogadas, ate +4.
         {
             int rod = rodada;
@@ -2273,12 +3223,12 @@ int main(void)
             limpa(); joga(1, D_D4, 1); joga(1, D_D4, 2); joga(1, D_D6, 3); joga(1, D_D8, 5);
             joga(0, D_D12, 9); joga(0, D_BONECO, 8); d = fim();
             CONFERE(d.est[1][3] == V_VALIDO, "Boneco caido nao congela");
-            // Jingle Bell: com 2 ou mais valendo, +4 em cada; um so, nada.
+            // Jingle Bell: com 2 ou mais valendo, +3 em cada; um so, nada.
             limpa(); joga(0, D_JINGLE, 2); joga(0, D_JINGLE, 3); d = fim();
-            CONFERE(d.total[0] == 2 + 3 + 2 * JINGLE_PTS, "dois Jingle Bells: esperava 13, deu %d", d.total[0]);
+            CONFERE(d.total[0] == 2 + 3 + 2 * JINGLE_PTS, "dois Jingle Bells: esperava %d, deu %d", 2 + 3 + 2 * JINGLE_PTS, d.total[0]);
             CONFERE(poder_armado(0, 0) == 1 && poder_armado(0, 1) == 1, "dois sinos valendo: armados");
             limpa(); joga(0, D_JINGLE, 1); joga(0, D_JINGLE, 2); joga(0, D_D6, 3); joga(0, D_JINGLE, 3); d = fim();
-            CONFERE(d.total[0] == 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, "tres Jingle Bells: esperava 21, deu %d", d.total[0]);
+            CONFERE(d.total[0] == 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, "tres Jingle Bells: esperava %d, deu %d", 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, d.total[0]);
             limpa(); joga(0, D_JINGLE, 2); joga(0, D_D6, 6); joga(0, D_JINGLE, 3); d = fim();
             CONFERE(d.total[0] == 2, "um Jingle so valendo (o outro caiu) nao toca: deu %d", d.total[0]);
             limpa(); joga(0, D_JINGLE, 4); d = fim();
@@ -2428,7 +3378,7 @@ int main(void)
             limpa(); F[0].fixo[0] = 2; joga(0, D_PATINHOS, 3); d = fim();
             CONFERE(d.total[0] == 9 && !strcmp(F[0].tag[0], "x3") && poder_armado(0, 0) == 1, "Patinhos na 3a vez: x3, deu %d", d.total[0]);
             limpa(); F[0].fixo[1] = 5; joga(0, D_DOBRO, 1); joga(0, D_PATINHOS, 4); d = fim();
-            CONFERE(d.total[0] == 1 + 4 * 5, "Patinhos na 6a vez com o Dobro: x5, deu %d", d.total[0]);
+            CONFERE(d.total[0] == 1 + 4 * 4, "Patinhos na 6a vez com o Dobro: x3 + x2 = x4, deu %d", d.total[0]);
             {
                 int n0 = J[0].n_col;
                 J[0].col[n0] = (peca_t){ .tipo = D_PATINHOS, .fixo = 1 };
@@ -2957,6 +3907,15 @@ int main(void)
                                 && F[j].presente[0] == 2, "modo %d, jogador %d: os dois Presentes ficam", modo, j);
                         J[j].n_col -= 2;
                     }
+                }
+                // No Desafiante, o Presente do oponente tambem so vira dado que
+                // voce ja abriu (como o resto da bolsa dele); sem nenhum, um D6.
+                modo = M_DESAFIO;
+                for (int q = 1; q <= 40; q++) {
+                    lance_fixo = q;
+                    limpa(); F[1].tipo[0] = D_PRESENTE; F[1].idx[0] = -1;
+                    int t = desembrulha(1, 0, lance_q);
+                    CONFERE(t == D_D6 || dado_liberado(t), "Presente do oponente no Desafiante virou %s, que voce nao abriu", TIPO[t].nome);
                 }
                 modo = modo0;
             }
@@ -3564,6 +4523,34 @@ int main(void)
         modo = modo_antes;
     }
 
+    // ---- O selo "novo": o que abriu aparece com ele ate ser visto ----
+    {
+        int modo_antes = modo, fase_antes = fase;
+        salva_limpa_tudo();
+        memset(perfis, 0, sizeof perfis);
+        snprintf(perfis[0].nome, sizeof perfis[0].nome, "N");
+        perfil_atual = 0; perfis_lidos = true; perfis[0].nivel = N_NIVEIS;
+        modo = M_DESAFIO; fase = F_RLOJA;
+        vistos_de = -2;
+        bool algum = false;                       // um perfil sem a chave: tudo o que ja abriu conta como visto
+        for (int t = 0; t < D_N; t++) algum |= item_novo(VS_DADO, t);
+        char b[600] = { 0 };
+        CONFERE(!algum && salva_le(chave_vistos(0), b, sizeof b) > 4 && !memcmp(b, "VIS1", 4), "vistos: sem a chave, nada e novo");
+        // Abre um dado que estava fechado: novo ate ser visto; visto, o selo fica na tela e some na proxima.
+        int t = D_CARRASCO;
+        bool aberto = dado_liberado(t);
+        int bit = vs_bit(VS_DADO, t);
+        vistos[bit >> 3] &= (uint8_t)~(1u << (bit & 7));
+        CONFERE(aberto && item_novo(VS_DADO, t), "vistos: o Carrasco nao visto e novo");
+        item_visto(VS_DADO, t);
+        CONFERE(item_novo(VS_DADO, t), "vistos: na mesma tela, o selo fica");
+        fase = F_CATALOGO;
+        CONFERE(!item_novo(VS_DADO, t), "vistos: na tela seguinte, some");
+        vistos_de = -2;                           // relido da chave
+        CONFERE(!item_novo(VS_DADO, t), "vistos: o visto ficou guardado");
+        modo = modo_antes; fase = fase_antes; perfil_atual = -1; vistos_de = -2;
+    }
+
     // ---- A loja nao repete: cada dado e cada adesivo a venda uma vez na run ----
     {
         int modo_antes = modo;
@@ -3638,6 +4625,280 @@ int main(void)
         modo = modo_antes;
     }
 
+    // ---- A Epidemia e o Saco de Lixo; as molduras de retrato dos chefes ------
+    {
+        int modo_antes = modo;
+        salva_limpa_tudo();
+        memset(perfis, 0, sizeof perfis);
+        snprintf(perfis[0].nome, sizeof perfis[0].nome, "LIXO");
+        perfil_atual = 0; perfis_lidos = true;
+        modo = M_DESAFIO; des_dif = 0; des_bolsa = B_PANO;
+        des_nova_run();
+        // A conquista: todos os lados de todos os dados com adesivo. Falta um
+        // lado: nada. O Quebrado so leva adesivo no lado do numero gravado.
+        CONFERE(CONQ[CQ_EPIDEMIA].k == CQK_BOLSA && CONQ[CQ_EPIDEMIA].item == B_LIXO && cq_da_bolsa(B_LIXO) == CQ_EPIDEMIA
+                && !strcmp(cq_nome(CQ_EPIDEMIA), "Epidemia") && cq_da_bolsa(B_COPO) < 0, "a Epidemia abre o Saco de Lixo");
+        CONFERE(!bolsa_aberta(B_LIXO) && !cq_aberta(CQ_EPIDEMIA), "o Saco de Lixo comeca fechado");
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA), "a bolsa do comeco, sem adesivo: nada");
+        for (int i = 0; i < run.n_col; i++)
+            for (int l = ad_lado_min(run.col[i].tipo); l <= ad_lado_max(run.col[i].tipo); l++) ad_cola(&run.col[i], l, AD_CONFETE);
+        ad_cola(&run.col[run.n_col - 1], 1, AD_NADA);
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA) && !bolsa_aberta(B_LIXO), "falta um lado de um dado: nada");
+        abre_bolsa(B_LIXO);
+        CONFERE(!bolsa_aberta(B_LIXO), "o Saco de Lixo so abre pela conquista");
+        ad_cola(&run.col[run.n_col - 1], 1, AD_INFECTADO);
+        run.col[run.n_col++] = (peca_t){ .tipo = D_QUEBRADO, .fixo = 4 };
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA), "o Quebrado sem adesivo no lado dele: nada");
+        ad_cola(&run.col[run.n_col - 1], 4, AD_BARRO);
+        n_cq_avisos = n_cq_cards = 0; bolsa_nova = -1;
+        cq_confere();
+        CONFERE(cq_aberta(CQ_EPIDEMIA) && bolsa_aberta(B_LIXO) && (perfis[0].bolsas >> B_LIXO & 1), "todos os lados: a Epidemia abre o Saco de Lixo");
+        {
+            int ep = 0;                                  // (a mesma bolsa abre outras conquistas de adesivo: a da Epidemia esta entre elas)
+            for (int i = 0; i < n_cq_avisos; i++) ep += cq_avisos[i] == CQ_EPIDEMIA;
+            for (int i = 0; i < n_cq_cards; i++) ep += cq_cards[i] == CQ_EPIDEMIA;
+            CONFERE(ep == 2 && bolsa_nova < 0 && cq_motivo[CQ_EPIDEMIA][0], "o aviso e o card da Epidemia (%d): %s", ep, cq_motivo[CQ_EPIDEMIA]);
+        }
+        nov_abre_conquistas(NOVD_LOJA);
+        {
+            int i = 0;
+            while (i < n_nov && nov[i].k != NV_BOLSA) i++;
+            CONFERE(fase == F_NOVIDADES && i < n_nov && nov[i].v == B_LIXO && nov[i].cq == CQ_EPIDEMIA + 1
+                    && !strcmp(nov_nome(i), "Saco de Lixo"), "o card: a bolsa (%d de %d)", i, n_nov);
+            nov_tudo(); nov_sel = i;
+            dado_desenha();                              // o card da bolsa desenha
+        }
+        // Na Colecao: a linha da Epidemia e a do Saco de Lixo (so uma vez).
+        {
+            int n = n_cat_conquistas(), lixo = 0;
+            for (int i = CQ_N; i < n; i++) lixo += lcq_bolsa(i) == B_LIXO;
+            CONFERE(n == CQ_N + B_N - 2 && !lixo && lcq_bolsa(CQ_N) == B_COPO && lcq_bolsa(n - 1) == B_PRESENTE
+                    && lcq_aberta(CQ_EPIDEMIA) && !strcmp(lcq_tipo(CQ_EPIDEMIA), "bolsa"), "a lista das conquistas: %d linhas", n);
+        }
+        // Um jogo mais velho apaga o bit da bolsa (e o de "ja vista"): a
+        // conquista (e a reserva) trazem de volta ao abrir.
+        perfis[0].bolsas_vistas = 0;
+        abre_bolsas();
+        CONFERE(fase == F_RBOLSAS && (bs_novas >> B_LIXO & 1), "na escolha, o Saco de Lixo chega como novo (%x, %d)", (unsigned)bs_novas, bs_cur);
+        bs_marca_vistas();
+        CONFERE((perfis[0].bolsas_vistas >> B_LIXO & 1) && (perfis[0].cq_reserva[2] & RES_LIXO_VISTA), "visto: no perfil e na reserva");
+        {
+            static perfil_9_t v9[N_PERFIS];
+            static char b[16 + 2 * sizeof v9];
+            int nb = salva_le("perfis", b, sizeof b);
+            CONFERE(!memcmp(b, "PER9", 4) && nb == 5 + (int)(2 * sizeof v9), "o arquivo dos perfis: PER9, do tamanho de antes (%.4s, %d)", b, nb);
+            CONFERE(de_hex(b + 5, v9, sizeof v9), "o PER9 abre");
+            for (int i = 0; i < N_PERFIS; i++) {         // o que o jogo de antes faz: so as bolsas que ele conhece
+                v9[i].bolsas &= (1u << B_LIXO) - 1; v9[i].bolsas_vistas &= (1u << B_LIXO) - 1;
+                if (v9[i].bolsa_ult >= B_LIXO) v9[i].bolsa_ult = B_PANO;
+            }
+            hex_de(v9, sizeof v9, b + 5);
+            salva_grava("perfis", b);
+            perfis_lidos = false; perfis_le();
+            CONFERE(perfil_atual == 0 && cq_aberta(CQ_EPIDEMIA) && bolsa_aberta(B_LIXO) && (perfis[0].bolsas >> B_LIXO & 1)
+                    && (perfis[0].bolsas_vistas >> B_LIXO & 1), "depois de um jogo mais velho: o Saco de Lixo segue aberto e visto");
+            abre_bolsas();
+            CONFERE(!(bs_novas >> B_LIXO & 1), "e nao chega como novo de novo");
+        }
+        // Os dados do comeco: os 13 do Saco de Pano, cada um com um Infectado
+        // (e so ele) num lado que existe; a mesma semente da os mesmos lados.
+        des_bolsa = B_LIXO; des_nova_run();
+        CONFERE(run.bolsa == B_LIXO && run.n_col == 13 && bolsa_n_dados(B_LIXO) == bolsa_n_dados(B_PANO)
+                && !memcmp(BOLSA[B_LIXO].dados, BOLSA[B_PANO].dados, sizeof BOLSA[B_PANO].dados), "o Saco de Lixo: os dados do Pano (%d)", run.n_col);
+        CONFERE(perfis[0].bolsa_ult == B_LIXO, "a ultima escolhida: o Saco de Lixo");
+        {
+            int ok = 0, lados_dif = 0;
+            for (int i = 0; i < run.n_col; i++) {
+                const peca_t *p = &run.col[i];
+                int inf = 0, outros = 0, lado = 0;
+                for (int l = 1; l <= AD_LADOS; l++) {
+                    if (ad_no_lado(p, l) == AD_INFECTADO) { inf++; lado = l; }
+                    else if (ad_no_lado(p, l)) outros++;
+                }
+                ok += inf == 1 && !outros && lado >= ad_lado_min(p->tipo) && lado <= ad_lado_max(p->tipo);
+                lados_dif += lado != 1;
+            }
+            CONFERE(ok == 13, "cada dado com exatamente um Infectado (%d de 13)", ok);
+            CONFERE(lados_dif > 0, "o lado e sorteado (nao sempre o 1)");
+            run_t r1 = run;
+            bolsa_monta_run(B_LIXO);
+            CONFERE(!memcmp(r1.col, run.col, sizeof run.col), "a mesma semente: os mesmos lados");
+            run.semente ^= 0x5555;
+            bolsa_monta_run(B_LIXO);
+            int mudou = memcmp(r1.col, run.col, sizeof run.col) != 0;
+            run.semente += 77; bolsa_monta_run(B_LIXO);
+            mudou |= memcmp(r1.col, run.col, sizeof run.col) != 0;
+            CONFERE(mudou, "outra semente: outros lados");
+        }
+        // A loja: nenhum adesivo avulso e nenhum pacote de adesivos, em muitas
+        // lojas e trocas; os dados a venda vem sem adesivo.
+        {
+            perfis[0].nivel = N_NIVEIS;              // tudo aberto: ha adesivos de sobra para vender
+            for (int d = 0; d <= N_NIVEIS; d++) { perfis[0].venceu[d] = 1; perfis[0].chefes[d] = 0xff; }
+            int com_ad = 0, pac_ad = 0, dados = 0, sujos = 0, pacotes = 0;
+            for (int s = 0; s < 60; s++) {
+                run.semente = 0x1234567u + (uint32_t)s * 7919u;
+                run.lojas = (uint8_t)(s % 5); run.trocas = (uint8_t)(s % 3);
+                sorteia_loja();
+                com_ad += n_adesivos_loja() || run.adesivo != AD_NADA || run.adesivo2 != AD_NADA || run.dois_adesivos;
+                pac_ad += pacote_de_adesivos();
+                pacotes += tem_pacote();
+                dados += n_vitrine();
+                for (int i = 0; i < n_vitrine(); i++) sujos += ad_quantos(&run.vitrine[i]) > 0 && !vem_adesivado(run.vitrine[i].tipo);
+                for (int i = 0; i < pac_n(); i++) sujos += ad_quantos(pac_carta_p(i)) > 0 && !vem_adesivado(pac_carta_p(i)->tipo);
+            }
+            CONFERE(!com_ad && !pac_ad, "Saco de Lixo: a loja sem adesivo (%d) e sem pacote de adesivos (%d)", com_ad, pac_ad);
+            CONFERE(dados == 120 && pacotes == 60 && !sujos, "e com os 2 dados e o pacote de dados, sem adesivo neles (%d, %d, %d)", dados, pacotes, sujos);
+            run.bolsa = B_PANO;                      // (o Saco de Pano, nas mesmas lojas, vende adesivo e pacote de adesivos)
+            int pano_ad = 0, pano_pac = 0;
+            for (int s = 0; s < 60; s++) {
+                run.semente = 0x1234567u + (uint32_t)s * 7919u;
+                run.lojas = (uint8_t)(s % 5); run.trocas = (uint8_t)(s % 3);
+                sorteia_loja();
+                pano_ad += n_adesivos_loja() > 0;
+                pano_pac += pacote_de_adesivos();
+            }
+            CONFERE(pano_ad == 60 && pano_pac > 0, "o Saco de Pano vende adesivo em toda loja (%d) e pacotes de adesivos (%d)", pano_ad, pano_pac);
+            run.bolsa = B_LIXO;
+            memset(perfis[0].venceu, 0, sizeof perfis[0].venceu); memset(perfis[0].chefes, 0, sizeof perfis[0].chefes);
+            perfis[0].nivel = 0;
+        }
+        // A run salva com ela abre igual.
+        des_salva();
+        {
+            run_t r;
+            CONFERE(des_carrega(&r) && r.bolsa == B_LIXO && r.n_col == run.n_col, "a run com o Saco de Lixo salva e abre (%d)", r.bolsa);
+        }
+
+        // As molduras: so no ultimo nivel, contra um chefe, levando todas as
+        // rodadas - uma perdida, uma empatada, ou o nivel 9, e nada.
+        CONFERE(moldura_limpa(N_NIVEIS, 8, 8) && !moldura_limpa(N_NIVEIS, 8, 7) && !moldura_limpa(N_NIVEIS - 1, 8, 8)
+                && !moldura_limpa(N_NIVEIS, 0, 0), "a partida limpa");
+        CONFERE(moldura_do_chefe(CH_CRUPIE, PERSO_CHEFE0) == MOL_CRUPIE && moldura_do_chefe(CH_DONA, PERSO_CHEFE0 + 1) == MOL_DONA
+                && moldura_do_chefe(CH_BARAO, PERSO_CHEFE0 + 2) == MOL_BARAO && moldura_do_chefe(CH_CORINGA, PERSO_CORINGA) == MOL_CORINGA
+                && moldura_do_chefe(CH_BARAO, PERSO_NOEL) == MOL_NOEL, "cada chefe com a sua (o Papai Noel no lugar do Barao)");
+        {
+            no_t nc = { 0 };
+            nc.tipo = NO_CHEFE; nc.perso = PERSO_CHEFE0;
+#define FILA_MOL(...) do { static const int TV[][3] = { __VA_ARGS__ }; limpa(); \
+                for (unsigned q = 0; q < sizeof TV / sizeof TV[0]; q++) { F[0].tipo[q] = (uint8_t)TV[q][0]; \
+                    F[0].valor[q] = F[0].cru[q] = TV[q][1]; F[0].est[q] = (uint8_t)TV[q][2]; } \
+                F[0].lancados = F[0].n = (int)(sizeof TV / sizeof TV[0]); } while (0)
+            // Uma partida de n rodadas: voce leva todas, menos a perdeu_em (ele
+            // levou ou empatou - a mesa chama cq_rodada igual); na correu_em, o
+            // oponente correu (a rodada e sua).
+#define PARTIDA_MOL(dif, salao, no, n, perdeu_em, correu_em) do { \
+                run.dificuldade = (uint8_t)(dif); run.andar = (uint8_t)(salao); \
+                cq_partida_comeca(); J[0].perdidas = 0; \
+                for (int r_ = 0; r_ < (n); r_++) { \
+                    FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = r_ == (perdeu_em) ? 1 : 0; \
+                    cq_rodada(r_ == (perdeu_em) ? 1 : 0, 2, r_ == (correu_em)); \
+                } \
+                cq_partida_fim(no, true); } while (0)
+            n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
+            PARTIDA_MOL(N_NIVEIS - 1, CH_CRUPIE, &nc, 8, -1, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "no nivel 9, mesmo levando todas: nada (%x)", perfis[0].cq_reserva[0]);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, 3, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "uma rodada perdida: nada (%x)", perfis[0].cq_reserva[0]);
+            // O empate, como a mesa o conta (conclui_rodada: venc_mao 2, e cq_rodada sem a vitoria).
+            run.dificuldade = N_NIVEIS; run.andar = CH_CRUPIE;
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 3; F[1].total = 3; venc_mao = 2; cq_rodada(venc_mao == 0 ? 0 : 1, 0, false); }
+            cq_partida_fim(&nc, true);
+            CONFERE(!perfis[0].cq_reserva[0] && cq_rod_partida == 2 && cq_venc_partida == 1, "uma rodada empatada: nada");
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            cq_partida_fim(&nc, false);
+            CONFERE(!perfis[0].cq_reserva[0], "a partida perdida: nada");
+            no_t nn = { 0 };
+            nn.tipo = NO_DIFICIL; nn.perso = PERSO_LADRAO;
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nn, 8, -1, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "uma mesa que nao e de chefe: nada");
+            n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, 2);     // (o oponente correr de uma e rodada sua)
+            CONFERE(perfis[0].cq_reserva[0] == 1 && moldura_ganha_de(&perfis[0], MOL_CRUPIE) && !moldura_ganha_de(&perfis[0], MOL_DONA),
+                    "o Crupie no nivel 10, todas as rodadas: a moldura dele (%x)", perfis[0].cq_reserva[0]);
+            CONFERE(n_cq_avisos >= 1 && cq_avisos[n_cq_avisos - 1] == MOL_AVISO + MOL_CRUPIE && (mol_cards >> MOL_CRUPIE & 1) && nov_tem_chefe(),
+                    "o aviso e o card da moldura");
+            CONFERE(moldura_atual() == MOL_NENHUMA, "ganha, mas nao posta sozinha");
+            cq_avisos[0] = MOL_AVISO + MOL_CRUPIE; n_cq_avisos = 1; bolsa_nova = -1;
+            CONFERE(cq_brilho_agora() == 0, "o aviso da moldura nao acende dado nenhum");
+            dado_desenha();                              // e desenha
+            n_nov = 0; n_cq_cards = 0; nov_poe_conquistas();
+            CONFERE(n_nov == 1 && nov[0].k == NV_MOLDURA && nov[0].v == MOL_CRUPIE && !mol_cards, "o card da moldura (%d)", n_nov);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, -1);
+            CONFERE(!mol_cards, "ganha de novo: sem outro card");
+            nc.perso = PERSO_CHEFE0 + 1; PARTIDA_MOL(N_NIVEIS, CH_DONA, &nc, 6, -1, -1);
+            nc.perso = PERSO_NOEL;       PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
+            CONFERE(perfis[0].cq_reserva[0] == (1 | 2 | 16), "a Dona e o Papai Noel (e nao o Barao): %x", perfis[0].cq_reserva[0]);
+            nc.perso = PERSO_CHEFE0 + 2; PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
+            nc.perso = PERSO_CORINGA;    PARTIDA_MOL(N_NIVEIS, CH_CORINGA, &nc, 6, -1, -1);
+            CONFERE(perfis[0].cq_reserva[0] == MOL_TODAS, "as cinco: %x", perfis[0].cq_reserva[0]);
+#undef PARTIDA_MOL
+#undef FILA_MOL
+            mol_cards = 0; n_cq_avisos = n_cq_cards = 0;
+        }
+        // A escolha, na tela de Estilo: a quarta linha; a fechada nao entra.
+        perfis[0].cq_reserva[0] = 1u << (MOL_DONA - 1);
+        estilo_abre(0);
+        CONFERE(fase == F_ESTILO && es_foco / ES_LIN == 0, "a tela de Estilo abre no feltro");
+        estilo_tecla(KEY_UP);
+        CONFERE(es_foco / ES_LIN == ES_MOLDURA, "para cima, da primeira linha: a da moldura (%d)", es_foco);
+        es_foco = ES_MOLDURA * ES_LIN;
+        estilo_tecla(KEY_RIGHT);
+        CONFERE(es_foco % ES_LIN == MOL_CRUPIE && moldura_atual() == MOL_NENHUMA, "a do Crupie, fechada: o foco vai, a moldura nao");
+        estilo_tecla(KEY_RIGHT);
+        CONFERE(es_foco % ES_LIN == MOL_DONA && moldura_atual() == MOL_DONA && perfis[0].cq_reserva[1] == MOL_DONA, "a da Dona, ganha: em uso");
+        dado_desenha();
+        es_foco = ES_MOLDURA * ES_LIN + MOL_NOEL; estilo_tecla('u');      // o clique (ou o toque) numa fechada
+        CONFERE(moldura_atual() == MOL_DONA, "o clique na fechada nao troca");
+        dado_desenha();
+        estilo_tecla(KEY_DOWN);
+        CONFERE(es_foco / ES_LIN == 0, "para baixo, da ultima linha: volta ao feltro");
+        // Guardada no PER9 de sempre, do mesmo tamanho, e lida igual; a que
+        // nao foi ganha (um arquivo mexido) nao vale.
+        {
+            static char b[16 + 2 * sizeof(perfil_9_t[N_PERFIS])];
+            int nb = salva_le("perfis", b, sizeof b);
+            CONFERE(!memcmp(b, "PER9", 4) && nb == 5 + (int)(2 * sizeof(perfil_9_t[N_PERFIS])), "com a moldura: PER9, do mesmo tamanho (%d)", nb);
+            perfil_t copia = perfis[0];
+            memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+            CONFERE(!memcmp(&copia, &perfis[0], PERFIL_9_USADO) && moldura_atual() == MOL_DONA && cq_aberta(CQ_EPIDEMIA), "lido igual: a moldura e a Epidemia");
+            perfis[0].cq_reserva[1] = MOL_CORINGA;
+            CONFERE(moldura_atual() == MOL_NENHUMA, "a moldura que nao foi ganha nao vale");
+            perfis[0].cq_reserva[1] = 77;
+            CONFERE(moldura_atual() == MOL_NENHUMA && moldura_de(1) == MOL_NENHUMA && moldura_de(-1) == MOL_NENHUMA, "nem um numero de fora");
+            perfis[0].cq_reserva[1] = MOL_DONA;
+        }
+        // Onde aparece: so no retrato do perfil. Na mesa do Desafiante, a sua
+        // faixa; com dois na mesa, a de cada perfil (o visitante, nenhuma).
+        modo = M_DESAFIO;
+        CONFERE(moldura_da_faixa(0) == MOL_DONA && moldura_da_faixa(1) == MOL_NENHUMA, "Desafiante: a sua faixa com a moldura, a do oponente sem");
+        snprintf(perfis[1].nome, sizeof perfis[1].nome, "DOIS");
+        modo = M_DOIS; dois_perfil[0] = -1; dois_perfil[1] = 0;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA && moldura_da_faixa(1) == MOL_DONA, "dois na mesa: o visitante sem, o perfil com a dele");
+        dois_perfil[0] = 1;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA, "o perfil que nao escolheu moldura: a de sempre");
+        modo = M_UM;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA, "fora do Desafiante e dos dois na mesa: nenhuma");
+        // Todas desenham, em todos os tamanhos, sem sair da tela.
+        for (int m = 0; m < MOL_N; m++)
+            for (int e = 1; e <= 3; e++) {
+                moldura_amostra(m, 4, 4, e, AV_ET, e == 2);
+                moldura_amostra(m, GFX_W - 4, GFX_H - 4, e, -1, false);
+                moldura_fio(m, GFX_W - 6, 2, RT_W + 2, RT_H + 2);
+            }
+        dois_perfil[0] = dois_perfil[1] = -1;
+        memset(&perfis[1], 0, sizeof perfis[1]);
+        modo = modo_antes;
+        salva_limpa_tudo();
+        perfil_atual = -1; perfis_lidos = false;
+    }
+
     // ---- As bolsas do comeco: os dados, a regra de cada uma e o que abre ----
     {
         int modo_antes = modo;
@@ -3672,7 +4933,7 @@ int main(void)
         perfis[0].bolsas_vistas = perfis[0].bolsas;
         abre_bolsas();
         CONFERE(fase == F_RBOLSAS && bs_cur == B_PANO && bs_ordem[0] == B_PANO && bs_ordem[1] == B_COPO
-                && bs_ordem[2] == B_PRESENTE && bs_ordem[3] == B_LATA && bs_ordem[B_N - 1] == B_MALETA,
+                && bs_ordem[2] == B_PRESENTE && bs_ordem[3] == B_LATA && bs_ordem[B_N - 1] == B_LIXO,
                 "vitrine: abertas primeiro (%d %d %d %d ... %d)", bs_ordem[0], bs_ordem[1], bs_ordem[2], bs_ordem[3], bs_ordem[B_N - 1]);
         bs_tecla(KEY_LEFT, -1);
         CONFERE(bs_cur == B_PANO, "vitrine: a seta para na primeira (%d)", bs_cur);
@@ -3683,7 +4944,20 @@ int main(void)
         bs_tecla('2', 0);
         CONFERE(bs_cur == B_COPO, "vitrine: o 2 e a segunda da fila (%d)", bs_cur);
         for (int i = 0; i < B_N + 2; i++) bs_tecla(KEY_RIGHT, 1);
-        CONFERE(bs_cur == B_MALETA, "vitrine: a seta para na ultima (%d)", bs_cur);
+        CONFERE(bs_cur == B_LIXO, "vitrine: a seta para na ultima (%d)", bs_cur);
+        // A trancada nao se escolhe: o ENTER (o A do controle, o clique, o toque)
+        // so faz a placa do "para abrir" tremer e piscar, e a run nao comeca.
+        {
+            int runs = perfis[0].runs;
+            t_fase = 99; bs_caiu = (1u << (2 * BS_LADO + 1)) - 1;
+            bs_tecla(KEY_ENTER, 0);
+            CONFERE(fase == F_RBOLSAS && t_bs_nega == 0 && t_bs_clique < 0 && perfis[0].runs == runs,
+                    "bolsa trancada: o ENTER so sacode a placa (fase %d, nega %.2f)", fase, t_bs_nega);
+            dado_desenha();                                   // a placa, tremendo
+            gfx_letra_maior(true); dado_desenha(); gfx_letra_maior(false);
+            for (int i = 0; i < 60; i++) bolsas_passo(1 / 60.0f);
+            CONFERE(t_bs_nega < 0, "bolsa trancada: a placa para de tremer (%.2f)", t_bs_nega);
+        }
         perfis[0].bolsas_vistas = 0;
         perfis[0].bolsas = 0xFF;
         // Copo de Couro: sem os D2, com um D8 e o Viciado; compra 6.
@@ -3716,7 +4990,7 @@ int main(void)
                 pac_ad, preco_pacote());
         run_poe_amuleto(A_CARTOLA);
         CONFERE(n_vitrine() == 2, "Lata com a Cartola: %d", n_vitrine());
-        // Porquinho: vem com Fichas, Cobrador e Agiota; a mesa paga 1 a menos e
+        // Porquinho: vem com Riqueza, Pobreza e Agiota; a mesa paga 1 a menos e
         // poe 2 nele; quebrar leva tudo.
         des_bolsa = B_PORCO; des_nova_run(); amuleto_escolhido(0);
         {
@@ -3724,7 +4998,7 @@ int main(void)
             for (int i = 0; i < run.n_col; i++) {
                 fi += run.col[i].tipo == D_FICHAS; co += run.col[i].tipo == D_COBRADOR; ag += run.col[i].tipo == D_AGIOTA;
             }
-            CONFERE(fi == 1 && co == 1 && ag == 1 && run.n_col == 15, "Porquinho: %d Fichas, %d Cobrador, %d Agiota, %d dados",
+            CONFERE(fi == 1 && co == 1 && ag == 1 && run.n_col == 15, "Porquinho: %d Riqueza, %d Pobreza, %d Agiota, %d dados",
                     fi, co, ag, run.n_col);
         }
         loja_sai();
@@ -3805,7 +5079,7 @@ int main(void)
         // Papelao, a Sacola de Feira, a Maleta do Apostador e a Sacola de Presente.
         perfis[0].bolsas = BOLSAS_TODAS;
         {   // Carteira: comeca com 4 moedas a menos (nunca abaixo de zero), com a
-            // Moeda sorte e o Cobrador; o chefe paga 10 a mais.
+            // Moeda sorte e a Pobreza; o chefe paga 10 a mais.
             int dif_antes = des_dif;
             des_dif = 2; des_bolsa = B_CARTEIRA; des_nova_run();
             CONFERE(run.moedas == moedas_iniciais(2) - CARTEIRA_MENOS, "Carteira no nivel 2: %d moedas (de %d)", run.moedas,
@@ -4099,7 +5373,8 @@ int main(void)
         for (int d = 0; d <= N_NIVEIS; d++) { perfis[0].venceu[d] = 1; perfis[0].chefes[d] = 0xff; }
         for (int c = 0; c < CQ_N; c++) {
             int it = CONQ[c].item;
-            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it) : adesivo_liberado(it);
+            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it)
+                     : CONQ[c].k == CQK_BOLSA ? bolsa_aberta(it) : adesivo_liberado(it);
             CONFERE(!lib, "%s aberto sem a conquista", cq_nome(c));
         }
         // ... e abre com ela (o Misterioso nunca sai em sorteio, mas abre na Colecao).
@@ -4107,7 +5382,8 @@ int main(void)
         for (int c = 0; c < CQ_N; c++) {
             int it = CONQ[c].item;
             if (c == CQ_MISTERIOSO) continue;
-            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it) : adesivo_liberado(it);
+            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it)
+                     : CONQ[c].k == CQK_BOLSA ? bolsa_aberta(it) : adesivo_liberado(it);
             CONFERE(lib, "%s fechado com a conquista", cq_nome(c));
         }
         memset(perfis[0].venceu, 0, sizeof perfis[0].venceu); memset(perfis[0].chefes, 0, sizeof perfis[0].chefes);
@@ -4414,7 +5690,7 @@ int main(void)
         // tinha aberto, e o que a tabela nova abre mais tarde fica aberto para
         // quem ja tinha (o legado); um perfil novo comeca sem eles.
         {
-            perfil_t v[N_PERFIS];
+            perfil_9_t v[N_PERFIS];
             memset(v, 0, sizeof v);
             snprintf(v[0].nome, sizeof v[0].nome, "OITO");
             v[0].nivel = 4; v[0].runs = 2; v[0].cq_vitorias = 7;
@@ -4436,6 +5712,165 @@ int main(void)
             perfis_salva();
             perfis_lidos = false; perfis_le();
             CONFERE(!cq_aberta(CQ_BUMERANGUE) && dado_liberado(D_CARROSSEL), "PER9 lido sem converter de novo");
+            // v1.60: o tempo de jogo. O salvamento de antes ("PER9", sem ele)
+            // abre com tudo o que tinha e o tempo em zero; gravado de novo,
+            // vai em "PERA" e o tempo volta igual.
+            {
+                char *salvo0 = salvo_inteiro("perfis");
+                perfil_t perfis0[N_PERFIS];
+                int pa0 = perfil_atual;
+                memcpy(perfis0, perfis, sizeof perfis0);
+                perfil_9_t n9[N_PERFIS];
+                memset(n9, 0xA5, sizeof n9);             // (o enchimento sujo: a conversao nao pode levar ele para o tempo)
+                for (int i = 0; i < N_PERFIS; i++) {
+                    memset(n9[i].nome, 0, sizeof n9[i].nome); n9[i].avatar = n9[i].nivel = 0;
+                    memset(n9[i].venceu, 0, sizeof n9[i].venceu); n9[i].runs = n9[i].partidas = 0; n9[i].marcos = 0;
+                    memset(n9[i].chefes, 0, sizeof n9[i].chefes); n9[i].bolsa_ult = 0;
+                    memset(n9[i].bolsa_rec, 0, sizeof n9[i].bolsa_rec); n9[i].bolsas = n9[i].bolsas_vistas = 0;
+                    n9[i].conq = 0; n9[i].cq_oponentes = n9[i].cq_crupie = 0;
+                    n9[i].cq_vitorias = n9[i].cq_cheias = n9[i].cq_colados = n9[i].cq_rodadas = 0; n9[i].cq_viuva = 0;
+                    memset(n9[i].cq_encontro, 0, sizeof n9[i].cq_encontro); n9[i].cq_derrotas = 0;
+                    memset(n9[i].legado, 0, sizeof n9[i].legado); memset(n9[i].cq_reserva, 0, sizeof n9[i].cq_reserva);
+                }
+                snprintf(n9[1].nome, sizeof n9[1].nome, "NOVE");
+                n9[1].avatar = AV_SUSTO; n9[1].nivel = 7; n9[1].venceu[6] = 3; n9[1].runs = 41; n9[1].partidas = 512;
+                n9[1].marcos = 3; n9[1].chefes[7] = 5; n9[1].bolsa_ult = B_COPO; n9[1].bolsa_rec[B_COPO] = 4;
+                n9[1].bolsas = 7; n9[1].bolsas_vistas = 3; n9[1].conq = 0x8000000000000123ull;
+                n9[1].cq_oponentes = 0xABCDEF; n9[1].cq_crupie = 0x1F; n9[1].cq_vitorias = 300; n9[1].cq_cheias = 77;
+                n9[1].cq_colados = 55; n9[1].cq_rodadas = 4000; n9[1].cq_viuva = 9; n9[1].cq_encontro[5] = 6;
+                n9[1].cq_derrotas = 4; n9[1].legado[7] = 0x81; n9[1].cq_reserva[15] = 0x5A;
+                snprintf(n9[2].nome, sizeof n9[2].nome, "OUTRO"); n9[2].runs = 2;
+                static char b9[16 + 2 * sizeof n9];
+                memcpy(b9, "PER91", 5);
+                hex_de(n9, sizeof n9, b9 + 5);
+                salva_grava("perfis", b9);
+                memset(salvo_avisado, 0, sizeof salvo_avisado); t_aviso_salvo = 0;
+                perfis_lidos = false; perfis_le();
+                const perfil_t *q = &perfis[1];
+                CONFERE(perfil_atual == 1 && t_aviso_salvo <= 0 && !strcmp(q->nome, "NOVE") && q->avatar == AV_SUSTO && q->nivel == 7
+                        && q->venceu[6] == 3 && q->runs == 41 && q->partidas == 512 && q->marcos == 3 && q->chefes[7] == 5
+                        && q->bolsa_ult == B_COPO && q->bolsa_rec[B_COPO] == 4 && q->bolsas == 7 && q->bolsas_vistas == 3
+                        && q->conq == 0x8000000000000123ull && q->cq_oponentes == 0xABCDEF && q->cq_crupie == 0x1F
+                        && q->cq_vitorias == 300 && q->cq_cheias == 77 && q->cq_colados == 55 && q->cq_rodadas == 4000
+                        && q->cq_viuva == 9 && q->cq_encontro[5] == 6 && q->cq_derrotas == 4 && q->legado[7] == 0x81
+                        && q->cq_reserva[15] == 0x5A, "PER9 -> PERA: nada se perde");
+                CONFERE(perfis[0].segundos == 0 && perfis[1].segundos == 0 && perfis[2].segundos == 0 && !strcmp(perfis[2].nome, "OUTRO")
+                        && perfis[2].runs == 2 && !perfis[0].nome[0], "PER9 -> PERA: o tempo de jogo comeca em zero");
+                perfis[1].segundos = 12345;
+                perfis_salva();
+                {   // O arquivo dos perfis segue no "PER9" de antes, do mesmo
+                    // tamanho (um jogo mais velho o abre); o tempo vai a parte.
+                    static char b[16 + 2 * sizeof(perfil_9_t[N_PERFIS])];
+                    int nb = salva_le("perfis", b, sizeof b);
+                    CONFERE(!memcmp(b, "PER91", 5) && nb == 5 + (int)(2 * sizeof(perfil_9_t[N_PERFIS])),
+                            "gravado de novo: o formato de antes, do mesmo tamanho (%.5s, %d)", b, nb);
+                }
+                perfil_t copia[N_PERFIS];
+                memcpy(copia, perfis, sizeof copia);
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(!memcmp(copia, perfis, sizeof copia) && perfis[1].segundos == 12345 && perfil_atual == 1, "PER9 + tempo lido igual, com o tempo");
+                // O lugar apagado e refeito com outro nome (num jogo mais
+                // velho, que nao conhece o tempo): o tempo nao passa para ele.
+                snprintf(perfis[1].nome, sizeof perfis[1].nome, "NOVO");
+                {
+                    static perfil_9_t v9[N_PERFIS];
+                    static char b[16 + 2 * sizeof v9];
+                    memset(v9, 0, sizeof v9);
+                    for (int i = 0; i < N_PERFIS; i++) memcpy(&v9[i], &perfis[i], PERFIL_9_USADO);
+                    memcpy(b, "PER91", 5); hex_de(v9, sizeof v9, b + 5); salva_grava("perfis", b);   // (so os perfis: o tempo ficou o de antes)
+                }
+                perfis_lidos = false; perfis_le();
+                CONFERE(!strcmp(perfis[1].nome, "NOVO") && perfis[1].segundos == 0, "perfil refeito com outro nome: o tempo comeca do zero (%u)", (unsigned)perfis[1].segundos);
+                memcpy(perfis, copia, sizeof perfis); perfis_salva();
+                // "PERA" (o teste que gravava o tempo junto dos perfis): abre
+                // com o tempo (o maior: o dele ou o da chave), e ja volta a
+                // "PER9", com o tempo na chave.
+                {
+                    static char b[16 + 2 * sizeof perfis];
+                    uint32_t s1 = perfis[1].segundos;
+                    perfis[1].segundos = 100; tempo_salva();          // a chave com menos
+                    perfis[1].segundos = s1;
+                    memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345 && !strcmp(perfis[1].nome, "NOVE"), "PERA aberto com o maior tempo (%u)", (unsigned)perfis[1].segundos);
+                    salva_le("perfis", b, sizeof b);
+                    CONFERE(!memcmp(b, "PER9", 4), "PERA lido ja vira PER9 (%.4s)", b);
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345, "e o tempo foi para a chave (%u)", (unsigned)perfis[1].segundos);
+                    perfis[1].segundos = 100;                          // e uma chave com mais que o PERA: fica a chave
+                    memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
+                    memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                    CONFERE(perfis[1].segundos == 12345, "a chave com mais que o PERA: fica a chave (%u)", (unsigned)perfis[1].segundos);
+                }
+
+                // O tempo conta so jogando, para depois de 5 minutos sem
+                // tecla nem clique, e vai gravado sem ser a cada quadro.
+                int fase0 = fase, modo0 = modo, dp0 = dois_perfil[0], dp1 = dois_perfil[1];
+                memset(tempo_frac, 0, sizeof tempo_frac);
+                modo = M_DESAFIO; fase = F_MAPA; perfil_atual = 1; perfis[1].segundos = 0; perfis[2].segundos = 0;
+                tempo_entrada(); tempo_fase_ant = fase; tempo_jogando_ant = true; tempo_sujo = false; tempo_por_salvar = 0;
+                for (int i = 0; i < 30 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos >= 29 && perfis[1].segundos <= 30 && perfis[2].segundos == 0, "30 s de run: %u s no perfil em uso", (unsigned)perfis[1].segundos);
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos == 12345, "antes de um minuto ainda nao gravou (%u)", (unsigned)perfis[1].segundos);
+                perfis[1].segundos = 0; tempo_sujo = false; tempo_por_salvar = 0; tempo_entrada();
+                for (int i = 0; i < 62 * 60; i++) tempo_passo(1 / 60.0f);
+                unsigned jogado = perfis[1].segundos;
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos >= 59 && perfis[1].segundos <= jogado, "jogando, grava a cada minuto (%u de %u)", (unsigned)perfis[1].segundos, jogado);
+                perfis[1].segundos = 0; tempo_entrada();
+                for (int i = 0; i < 20 * 1000; i++) tempo_passo(0.05f);          // 1000 s sem tocar em nada
+                CONFERE(perfis[1].segundos >= 299 && perfis[1].segundos <= 301, "sem tecla nem clique: para em 5 minutos (%u s)", (unsigned)perfis[1].segundos);
+                { key_event_t ev1 = { 0 }; ev1.key = 't'; dado_tecla(&ev1); dado_tecla(&ev1); t_aviso_tremor = 0; }   // uma tecla (o tremor, ida e volta)
+                CONFERE(t_sem_entrada == 0, "a tecla acorda o contador");
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos >= 308 && perfis[1].segundos <= 311, "de volta: mais 10 s (%u s)", (unsigned)perfis[1].segundos);
+                t_sem_entrada = TEMPO_PARADO;
+                dado_mouse(10, 10, -1);
+                CONFERE(t_sem_entrada == TEMPO_PARADO, "a escala da janela mudando nao e ninguem jogando");
+                dado_mouse(10, 10, 0);
+                CONFERE(t_sem_entrada == 0, "o mouse andando acorda o contador");
+                unsigned antes = perfis[1].segundos;
+                fase = F_ABERTURA;                                               // no menu nao conta, e a saida grava
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == antes && !tempo_sujo, "no menu o tempo nao conta, e o que faltava foi gravado");
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[1].segundos == antes, "gravado na volta ao menu (%u)", (unsigned)perfis[1].segundos);
+                fase = F_PERFIS; tempo_passo(5.0f); fase = F_DOIS; tempo_passo(5.0f); fase = F_CATALOGO; tempo_passo(5.0f);
+                CONFERE(perfis[1].segundos == antes, "nem nos perfis, na escolha dos 2 jogadores ou na Colecao");
+                // Dois na mesma mesa: os dois perfis escolhidos; o visitante, ninguem.
+                modo = M_DOIS; fase = F_JOGA; dois_perfil[0] = 2; dois_perfil[1] = 1; perfil_atual = 0; tempo_entrada();
+                unsigned a1 = perfis[1].segundos, a2 = perfis[2].segundos;
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos - a1 >= 9 && perfis[2].segundos - a2 >= 9 && perfis[0].segundos == 0,
+                        "2 jogadores: conta para os dois escolhidos (+%u, +%u)", (unsigned)(perfis[1].segundos - a1), (unsigned)(perfis[2].segundos - a2));
+                dois_perfil[1] = -1; a1 = perfis[1].segundos; a2 = perfis[2].segundos;
+                for (int i = 0; i < 10 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == a1 && perfis[2].segundos - a2 >= 9, "com um visitante: so o perfil do outro");
+                fase = F_FIM; tempo_passo(1 / 60.0f);
+                CONFERE(!tempo_sujo, "o fim da partida grava");
+                memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+                CONFERE(perfis[2].segundos >= a2 + 9, "e gravou mesmo (%u)", (unsigned)perfis[2].segundos);
+                modo = M_DESAFIO; fase = F_MAPA; perfil_atual = 1; tempo_entrada();
+                perfis[1].segundos = UINT32_MAX - 1;
+                for (int i = 0; i < 5 * 60; i++) tempo_passo(1 / 60.0f);
+                CONFERE(perfis[1].segundos == UINT32_MAX, "o contador nao da a volta");
+                char tx[24];
+                tempo_txt(0, tx, sizeof tx);      CONFERE(!strcmp(tx, "menos de 1 min"), "0 s: %s", tx);
+                tempo_txt(59, tx, sizeof tx);     CONFERE(!strcmp(tx, "menos de 1 min"), "59 s: %s", tx);
+                tempo_txt(60, tx, sizeof tx);     CONFERE(!strcmp(tx, "1 min"), "60 s: %s", tx);
+                tempo_txt(25 * 60 + 59, tx, sizeof tx); CONFERE(!strcmp(tx, "25 min"), "25 min: %s", tx);
+                tempo_txt(3 * 3600 + 25 * 60, tx, sizeof tx); CONFERE(!strcmp(tx, "3 h 25 min"), "3 h 25: %s", tx);
+                tempo_txt(3600, tx, sizeof tx);   CONFERE(!strcmp(tx, "1 h 0 min"), "1 h: %s", tx);
+                // De volta ao que o resto do teste espera.
+                fase = fase0; modo = modo0; dois_perfil[0] = dp0; dois_perfil[1] = dp1;
+                tempo_sujo = false; tempo_por_salvar = 0; tempo_fase_ant = fase; tempo_jogando_ant = tempo_em_jogo();
+                memset(tempo_frac, 0, sizeof tempo_frac);
+                salva_grava("perfis", salvo0 ? salvo0 : "");
+                free(salvo0);
+                memcpy(perfis, perfis0, sizeof perfis0);
+                perfil_atual = pa0; perfis_lidos = true;
+            }
             // v1.35: o Neon aberto pelo legado (o Crupie do Nivel 7, na regra de
             // antes) ja sai na loja; vencer o Barao que o abre na tabela nova nao
             // o anuncia como novo, so o resto do pedaco.
@@ -4542,8 +5977,26 @@ int main(void)
                 int npc = pedaco(0, CH_CRUPIE, pc);
                 CONFERE(fase == F_NOVIDADES && n_nov == 1 + npc && nov[0].k == NV_DADO && nov[0].v == D_D20 && !nov_pronto(),
                         "o chefe devia mostrar o D20 e o pedaco dele (fase %d, %d cards)", fase, n_nov);
-                nov_tudo();                      // TAB: o resumo
-                CONFERE(fase == F_NOVIDADES && nov_pronto(), "TAB devia ir ao resumo");
+                nov_tudo();                      // TAB: todos vistos, esperando na fileira
+                CONFERE(fase == F_NOVIDADES && nov_parado() && !nov_pronto() && nov_sel == 0,
+                        "TAB devia deixar os cards na fileira, esperando, sem ir ao resumo");
+                nov_passo();
+                nov_tecla(KEY_RIGHT);            // as setas escolhem o card
+                CONFERE(nov_sel == 1 && nov_parado(), "a seta devia escolher o 2o card (%d)", nov_sel);
+                nov_tecla(KEY_LEFT); nov_tecla(KEY_LEFT);
+                CONFERE(nov_sel == n_nov - 1, "a seta para tras devia dar a volta (%d de %d)", nov_sel, n_nov);
+                nov_tecla('d');                  // A e D tambem escolhem (como nas outras telas)
+                CONFERE(nov_sel == 0, "o D devia escolher o proximo (%d)", nov_sel);
+                CONFERE(tipo_em_foco() == D_D20, "I nas Novidades: o dado do card escolhido (%d)", tipo_em_foco());
+                int nd = -1;                     // um card que nao e dado: sem detalhes
+                for (int q = 0; q < n_nov && nd < 0; q++) if (nov[q].k != NV_DADO) nd = q;
+                if (nd >= 0) { nov_sel = nd; CONFERE(tipo_em_foco() == -1, "I num card que nao e dado devia nao abrir nada"); }
+                nov_tecla('a');
+                CONFERE(nov_sel == (nd >= 0 ? nd - 1 + n_nov : n_nov - 1) % n_nov, "o A devia escolher o anterior (%d)", nov_sel);
+                t_fase += 30;                    // parado nao segue sozinho
+                CONFERE(nov_parado() && !nov_pronto(), "os cards na fileira deviam esperar o jogador");
+                nov_tecla(KEY_ENTER);            // ENTER: o resumo
+                CONFERE(fase == F_NOVIDADES && nov_pronto() && !nov_parado(), "ENTER na fileira devia abrir o resumo");
                 nov_tecla(KEY_ENTER);            // segue
                 CONFERE(fase == F_RAMULETO && run.am_volta == AV_CHEFE && RAR_AMULETO[run.am_oferta[0]] == AMR_INCOMUM,
                         "o chefe devia deixar um incomum (fase %d)", fase);
@@ -4701,7 +6154,7 @@ int main(void)
             CONFERE(run.moedas == m + 21, "o Barao com o Coringa depois paga 21: %d", run.moedas - m);
             run_poe_amuletos(0);
             des_apos_fim();
-            if (fase == F_NOVIDADES) { nov_tudo(); nov_tecla(KEY_ENTER); }   // o pedaco do Barao, se abriu
+            for (int q = 0; q < 4 && fase == F_NOVIDADES; q++) { nov_tudo(); nov_tecla(KEY_ENTER); }   // o pedaco do Barao, se abriu
             CONFERE(fase == F_RAVISO, "Barao do Nivel %d: antes do amuleto, o aviso (fase %d)", dif, fase);
             for (int i = 0; i < 2 && fase == F_RAVISO; i++) des_tecla(KEY_ENTER, 0);   // a frase toda, e segue
             CONFERE(fase == F_RAMULETO && RAR_AMULETO[run.am_oferta[0]] == AMR_RARO, "Barao do Nivel %d: raro", dif);
@@ -4799,7 +6252,7 @@ int main(void)
             int npc = pedaco(2, CH_CRUPIE, pc);
             CONFERE(fase == F_NOVIDADES && nov_depois == NOVD_CHEFE && n_nov == npc && nov[n_nov - 1].k == NV_ADESIVO,
                     "o Crupie: os cards logo depois (fase %d, %d de %d)", fase, n_nov, npc);
-            nov_tudo(); nov_tecla(KEY_ENTER);
+            for (int q = 0; q < 4 && fase == F_NOVIDADES; q++) { nov_tudo(); nov_tecla(KEY_ENTER); }   // a fileira, o resumo, segue
             CONFERE(fase == F_RAMULETO, "depois dos cards do Crupie, o amuleto dele (fase %d)", fase);
             // De novo, ja aberto: sem cards.
             run.andar = 0; gera_andar(); run.passo = DES_MESAS - 1;
@@ -4822,8 +6275,11 @@ int main(void)
             trata_tecla(KEY_ENTER);
             CONFERE(fase == F_NOVIDADES && !nov_pronto(), "ENTER no fim da run devia abrir as novidades (fase %d)", fase);
             int toques = 0;
-            while (!nov_pronto() && toques < 100) { nov_tecla(KEY_ENTER); toques++; }
-            CONFERE(nov_pronto() && toques <= 3 * n_nov + 1, "ENTER devia levar card a card ao resumo (%d toques)", toques);
+            while (!nov_parado() && toques < 100) { nov_tecla(KEY_ENTER); toques++; }
+            CONFERE(nov_parado() && !nov_pronto() && toques <= 3 * n_nov + 1,
+                    "ENTER devia levar card a card ate a fileira, esperando (%d toques)", toques);
+            nov_tecla(KEY_ENTER);
+            CONFERE(nov_pronto(), "ENTER na fileira devia abrir o resumo");
             nov_tecla(KEY_ENTER);
             CONFERE(fase == F_CREDITOS, "do resumo, os creditos (fase %d)", fase);
             // Sem nada novo (o Nivel 2 ja vencido antes, sem subir): direto aos creditos.
@@ -5400,6 +6856,67 @@ int main(void)
                 CONFERE(ad_no_lado(&J[0].col[3], 6) == AD_NADA, "a Raspadinha devia sair");
             }
         }
+        // Abre-Alas e Eletronico no primeiro dado: x2 + x2 = x3 (o 6 vale 18, nao 24).
+        J[0].col[3] = (peca_t){ .tipo = D_D6 };
+        ad_cola(&J[0].col[3], 6, AD_ELETRONICO);
+        int modo_aa = modo;
+        limpa(); modo = M_DESAFIO; amul[0] = 1u << A_ABRE_ALAS;   // amuleto: so no Desafiante
+        joga_ad(0, 3, 6);
+        joga(1, D_D4, 3);
+        d = fim();
+        amul[0] = 0; modo = modo_aa;
+        CONFERE(d.total[0] == 18 && d.mult[0][0] == 3, "Abre-Alas + Eletronico: x3 (18), deu %d (x%d)", d.total[0], d.mult[0][0]);
+        {
+            const char *t = NULL;                 // o aviso diz quanto ficou: "Abre-Alas x2 no 6: 12 vira 18 (fica x3)"
+            for (int i = 0; i < n_ev; i++) if (ev[i].tipo == EV_MULT) t = ev[i].txt;
+            CONFERE(t && strstr(t, "(fica x3)"), "Abre-Alas + Eletronico: o aviso devia dizer (fica x3): %s", t ? t : "(sem aviso)");
+            bool grande = false;                  // um dado em x3: a mesa comemora (rodada grande)
+            for (int i = 0; i < n_ev; i++) grande |= ev[i].tipo == EV_MULT && evento_grande(&ev[i]);
+            CONFERE(grande, "um dado em x3 devia ser rodada grande");
+            limpa(); joga(0, D_DOBRO, 2); joga(0, D_D6, 5); joga(1, D_D4, 3); d = fim();
+            grande = false;
+            int mults = 0;
+            for (int i = 0; i < n_ev; i++) if (ev[i].tipo == EV_MULT) { mults++; grande |= evento_grande(&ev[i]); }
+            CONFERE(mults == 1 && !grande && d.total[0] == 2 + 10, "so um x2 nao e rodada grande (%d avisos, total %d)", mults, d.total[0]);
+        }
+        // Mais somas de multiplicador (o que passa de x1 de cada um se soma).
+        {
+            peca_t col_x[MAX_COL]; memcpy(col_x, J[0].col, sizeof col_x);
+            int rod_x = rodada;
+            modo = M_DESAFIO;
+            // Carimbo (o adesivo do proximo age duas vezes) + Eletronico + Piramide no d4: x2 + x2 + x2 = x4.
+            J[0].col[2] = (peca_t){ .tipo = D_D6 }; ad_cola(&J[0].col[2], 2, AD_CARIMBO);
+            J[0].col[3] = (peca_t){ .tipo = D_D4 }; ad_cola(&J[0].col[3], 4, AD_ELETRONICO);
+            limpa(); amul[0] = 1u << A_PIRAMIDE;
+            joga_ad(0, 2, 2); joga_ad(0, 3, 4); d = fim();
+            CONFERE(d.total[0] == 2 + 16 && d.mult[0][1] == 4, "Carimbo + Eletronico + Piramide: 2 + 4x4, deu %d (x%d)", d.total[0], d.mult[0][1]);
+            // Imantado (x2 nele e nos vizinhos) + Abre-Alas no primeiro: 4x3 + 4x2.
+            J[0].col[2] = (peca_t){ .tipo = D_D6 }; ad_cola(&J[0].col[2], 4, AD_IMANTADO);
+            J[0].col[3] = (peca_t){ .tipo = D_D6 };
+            limpa(); amul[0] = 1u << A_ABRE_ALAS;
+            joga_ad(0, 2, 4); joga_ad(0, 3, 4); d = fim();
+            CONFERE(d.total[0] == 12 + 8 && d.mult[0][0] == 3, "Imantado + Abre-Alas: 12 + 8, deu %d (x%d)", d.total[0], d.mult[0][0]);
+            // Duas Farturas: o 2 da segunda e o do d4 ficam x3; o 1 da primeira, x3 tambem.
+            limpa(); amul[0] = 0;
+            joga(0, D_FARTURA, 1); joga(0, D_FARTURA, 2); joga(0, D_D4, 2); d = fim();
+            CONFERE(d.total[0] == 3 + 6 + 6, "duas Farturas: 3 + 6 + 6, deu %d", d.total[0]);
+            limpa();
+            joga(0, D_FARTURA, 1); joga(0, D_FARTURA, 2); joga(0, D_DOBRO, 2); joga(0, D_D4, 2); d = fim();
+            CONFERE(d.total[0] == 3 + 6 + 6 + 8, "duas Farturas + Dobro: 3 + 6 + 6 + 8, deu %d", d.total[0]);
+            // Saideira (na ultima rodada os multiplicadores contam duas vezes) + Abre-Alas + Eletronico: x4.
+            J[0].col[2] = (peca_t){ .tipo = D_D6 }; ad_cola(&J[0].col[2], 4, AD_ELETRONICO);
+            rodada = DES_RODADAS;
+            limpa(); amul[0] = 1u << A_SAIDEIRA | 1u << A_ABRE_ALAS;
+            joga_ad(0, 2, 4); d = fim();
+            CONFERE(d.total[0] == 16, "Saideira + Abre-Alas + Eletronico: 4x4, deu %d (x%d)", d.total[0], d.mult[0][0]);
+            limpa(); amul[0] = 1u << A_SAIDEIRA;
+            joga(0, D_FARTURA, 1); joga(0, D_FARTURA, 2); joga(0, D_DOBRO, 2); joga(0, D_D4, 2); d = fim();
+            CONFERE(d.total[0] == 5 + 10 + 10 + 14, "Saideira + duas Farturas + Dobro: 5 + 10 + 10 + 14, deu %d", d.total[0]);
+            rodada = rod_x;
+            amul[0] = 0; modo = modo_aa;
+            memcpy(J[0].col, col_x, sizeof col_x);
+            limpa();
+        }
         // A Mira: anula o menor do oponente que vale.
         J[0].col[3] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[3], 6, AD_MIRA);
@@ -5842,7 +7359,15 @@ int main(void)
         J[0].col[5] = (peca_t){ .tipo = D_D6 };              // o Holografico copia o Confete e o Bilhete
         ad_cola(&J[0].col[5], 5, AD_HOLOGRAFICO);
         limpa(); joga_ad(0, 4, 2); joga_ad(0, 5, 5); joga_ad(0, 3, 6); joga(1, D_D4, 3); d = fim();
-        CONFERE(d.total[0] == 2 + 5 + 6 + (4 + 4) * 2 * 2, "Holográfico copiando o Bilhete Premiado: %d", d.total[0]);
+        CONFERE(d.total[0] == 2 + 5 + 6 + (4 + 4) * 3, "Holográfico copiando o Bilhete Premiado: x3, deu %d", d.total[0]);
+        // Dois Bilhetes se somam como os multiplicadores: o bonus fica x3, nao x4.
+        J[0].col[6] = (peca_t){ .tipo = D_D6 };
+        ad_cola(&J[0].col[6], 6, AD_BILHETE);
+        limpa(); joga_ad(0, 4, 2); joga_ad(0, 3, 6); joga_ad(0, 6, 6); joga(1, D_D4, 3); d = fim();
+        bool fica3 = false;
+        for (int i = 0; i < n_ev; i++) fica3 |= ev_tipo_ad(i, AD_BILHETE) && strstr(ev[i].txt, "(fica x3)") != NULL;
+        CONFERE(d.total[0] == 2 + 6 + 6 + 4 * 3 && fica3, "dois Bilhetes: o bonus x3, deu %d (texto fica x3: %d)", d.total[0], fica3);
+        J[0].col[6] = (peca_t){ .tipo = D_D6 };
         J[0].col[3] = (peca_t){ .tipo = D_D6 };
         J[0].col[4] = (peca_t){ .tipo = D_D4 };
         J[0].col[5] = (peca_t){ .tipo = D_D6 };
@@ -6992,8 +8517,9 @@ int main(void)
             limpa();
         }
 
-        // Os textos cabem: o curto em 3 linhas na dica do mouse (e em 4 na
-        // colecao), e os detalhes inteiros embaixo dele, nos dois tamanhos de letra.
+        // Os textos cabem: o curto em DICA_AD_TXT linhas na dica do mouse (e em
+        // 4 na colecao, abaixo da etiqueta de quando ele age), e os detalhes
+        // inteiros embaixo dele, nos dois tamanhos de letra.
         for (int lm = 0; lm < 2; lm++) {
             gfx_letra_maior(lm);
             for (int a = 1; a < AD_N; a++) {
@@ -7001,13 +8527,54 @@ int main(void)
                 quebra_so_conta = true;
                 int nd = quebra_linhas(0, 0, DICA_AD_W, 99, AD_TEXTO[a], 0), nt = quebra_linhas(0, 0, 320, 99, AD_TEXTO[a], 0);
                 int ndet = AD_DETALHE[a] ? quebra_linhas_em(0, 0, 320, 99, AD_DETALHE[a], 0, GFX_MIUDO, LINHA_MIUDA) : 0;
+                int nfix = AD_DETALHE[a] ? quebra_linhas_em(0, 0, 320, 99, AD_DETALHE[a], 0, GFX_MIUDO_FIXO, 10) : 0;
                 quebra_so_conta = false;
-                int y = 152 + nt * LINHA_FINA + 5;
-                CONFERE(nd <= 3 && nt <= 4 && y + ndet * LINHA_MIUDA <= 268, "o texto do adesivo %s cabe (letra %s: %d, %d, %d)",
+                int y = 152 + ad_quando_h(a) + nt * LINHA_FINA + 5;   // o detalhe que nao cabe vai para a miuda fixa (colecao.inc)
+                CONFERE(nd <= DICA_AD_TXT && nt <= 4 && (y + ndet * LINHA_MIUDA <= 268 || y + nfix * 10 <= 268),
+                        "o texto do adesivo %s cabe (letra %s: %d, %d, %d)",
                         ADESIVO[a].nome, lm ? "maior" : "normal", nd, nt, ndet);
             }
         }
         gfx_letra_maior(false);
+        // A dica do dado com os adesivos de regra mais longa (dois deles, ou
+        // um), em todo dado, na mao com o "Poder desativado" (Riqueza,
+        // Pobreza, Azarao) e fora dela, nas duas letras: cabe na tela.
+        {
+            int mx0 = mouse_x, my0 = mouse_y, nd0 = n_dicas, det0 = detalhe, ri0 = rodada;
+            int fi0 = fichas_ini[0], fi1 = fichas_ini[1];
+            bool pu0 = J[0].perdeu_ultima; dica_t dc0 = dicas[0];
+            int longo[6] = { 0 }, nl[6] = { 0 };            // os 6 adesivos de regra mais longa na dica
+            for (int a2 = 1; a2 < AD_N; a2++) {
+                if (ad_aposentado(a2)) continue;
+                quebra_so_conta = true;
+                int l = quebra_linhas(0, 0, DICA_AD_W, 99, AD_TEXTO[a2], 0);
+                quebra_so_conta = false;
+                for (int i = 0; i < 6; i++) if (l > nl[i]) { for (int k = 5; k > i; k--) { nl[k] = nl[k - 1]; longo[k] = longo[k - 1]; } nl[i] = l; longo[i] = a2; break; }
+            }
+            fichas_ini[0] = fichas_ini[1] = 50; rodada = 1;  // Riqueza e Pobreza empatadas, o Azarao na 1a rodada: desligados
+            J[0].perdeu_ultima = false;
+            int ruins = 0, pior = 0, sem_regra = 0;
+            for (int lm = 0; lm < 2; lm++) {
+                gfx_letra_maior(lm);
+                for (int t = 1; t < D_N; t++) for (int ia = 0; ia < 6; ia++) for (int ib = -1; ib < 6; ib++) for (int mao = 0; mao < 2; mao++) {
+                    if (!TEXTO_MEDIO[t]) continue;   // os aposentados: sem dica
+                    dica_t dd = { .x = 300, .y = 100, .w = 20, .h = 20, .tipo = DICA_DADO, .id = (uint8_t)t, .com_peca = 1, .dono = -1, .mao = (int8_t)mao };
+                    dd.pc = (peca_t){ .tipo = (uint8_t)t };
+                    ad_cola(&dd.pc, 1, longo[ia]);
+                    if (ib >= 0) ad_cola(&dd.pc, 2, longo[ib]);
+                    dicas[0] = dd; n_dicas = 1; mouse_x = 305; mouse_y = 105; detalhe = -1;
+                    int r[4]; const dica_t *q;
+                    if (!dica_rect(r, &q)) continue;
+                    if (r[1] < 0 || r[1] + r[3] > GFX_H - 4) { if (!ruins++) pior = t; }
+                    if (dica_regra == DR_SEM) sem_regra++;   // a regra do adesivo sumiu da dica
+                }
+            }
+            CONFERE(!ruins, "a dica do dado com os adesivos de regra longa passa da tela (%d casos; o 1o num %s)", ruins, TIPO[pior].nome);
+            CONFERE(!sem_regra, "a dica do dado ficou sem a regra do adesivo em %d casos", sem_regra);
+            gfx_letra_maior(false);
+            mouse_x = mx0; mouse_y = my0; n_dicas = nd0; detalhe = det0; rodada = ri0; fichas_ini[0] = fi0; fichas_ini[1] = fi1;
+            J[0].perdeu_ultima = pu0; dicas[0] = dc0;
+        }
         // Todos abrem e tem desenho, som, texto e raridade.
         for (int a = AD_NOTA_DEZ; a < AD_N; a++)
             if (ad_a_venda(a))
@@ -7310,7 +8877,7 @@ int main(void)
             CONFERE(todos, "Nivel 5: todos com trunfo");
             run.dificuldade = (uint8_t)dif0;
             // O nucleo: o Rival sempre traz o Eco (e o Gemeo a partir do 2o salao),
-            // quando a dificuldade ja abriu os dois.
+            // quando o andar ja chega neles (os dois sao do Nivel 6: do 5o andar).
             int pa0 = perfil_atual;
             bool pl0 = perfis_lidos;
             perfil_t p0 = perfis[0];
@@ -7319,6 +8886,7 @@ int main(void)
             perfis[0].nivel = N_NIVEIS; perfis[0].conq = ~0ull; perfil_atual = 0; perfis_lidos = true;
             no_t no = { 0 };
             no.tipo = NO_FACIL; no.perso = 16; no.semente = 99;
+            run.dificuldade = 5;
             for (int a = 0; a < 3; a++) {
                 peca_t col[MAX_COL];
                 run.andar = (uint8_t)a;
@@ -7326,6 +8894,14 @@ int main(void)
                 for (int i = 0; i < n; i++) { eco += col[i].tipo == D_ECO; gemeo += col[i].tipo == D_GEMEO; }
                 CONFERE(eco >= 1 && (a == 0 || gemeo >= 1), "nucleo do Rival no salao %d: eco %d gemeo %d", a, eco, gemeo);
             }
+            run.dificuldade = 4;                 // no 4o andar, ainda nao (mesmo com tudo aberto no perfil)
+            {
+                peca_t col[MAX_COL];
+                int n = monta_oponente(&no, 2, col), alto = 0;
+                for (int i = 0; i < n; i++) alto += col[i].tipo == D_ECO || col[i].tipo == D_GEMEO;
+                CONFERE(!alto, "4o andar: o Rival ainda sem o Eco e o Gemeo (%d)", alto);
+            }
+            run.dificuldade = (uint8_t)dif0;
             // O Revolver do oponente chega vazio, como o seu: o primeiro tiro
             // so sai no 4o lance dele (nunca na 1a ou 2a rodada).
             {
@@ -7950,28 +9526,37 @@ int main(void)
     d = fim();
     CONFERE(d.est[0][0] == V_VALIDO && d.est[1][0] == V_VALIDO, "Invejoso com 4 nao devia anular nada");
 
-    // ---- Carrasco com 1: anula o menor da propria sequencia ---------------
+    // ---- Carrasco com 1: anula os seus dados que tiraram 1 (ele tambem) ---
+    // 3, 5 e o Carrasco com 1: a sequencia faz o mesmo que com um d4 comum
+    // no lugar; o Carrasco nao leva mais nenhum (o 3 nao tirou 1).
+    limpa();
+    joga(0, D_D6, 3); joga(0, D_D6, 5); joga(0, D_D4, 1); joga(1, D_D6, 4);
+    d = fim();
+    uint8_t comum[3] = { d.est[0][0], d.est[0][1], d.est[0][2] };
     limpa();
     joga(0, D_D6, 3); joga(0, D_D6, 5);
-    joga(0, D_CARRASCO, 1);            // cai (1 < 5) e ainda anula o menor que sobrou
+    joga(0, D_CARRASCO, 1);
     joga(1, D_D6, 4);
     d = fim();
-    CONFERE(d.est[0][0] == V_ANULADO && d.est[1][0] == V_VALIDO, "Carrasco com 1 devia anular o seu 3");
+    CONFERE(d.est[0][0] == V_VALIDO && d.est[0][2] == V_ANULADO && d.est[1][0] == V_VALIDO
+            && d.est[0][0] == comum[0] && d.est[0][1] == comum[1] && d.est[0][2] == comum[2],
+            "Carrasco com 1 depois do 5: o 3 fica, como com um d4 comum (est %d %d %d, comum %d %d %d)",
+            d.est[0][0], d.est[0][1], d.est[0][2], comum[0], comum[1], comum[2]);
     limpa();
     joga(0, D_CARRASCO, 1); joga(0, D_D6, 2); joga(0, D_D6, 6);
     d = fim();
     CONFERE(d.est[0][0] == V_ANULADO && d.est[0][1] == V_VALIDO && d.est[0][2] == V_VALIDO,
-            "Carrasco com 1 valendo e o menor: devia anular a si mesmo");
+            "Carrasco com 1 valendo, unico 1: devia anular so a si mesmo");
 
-    // ---- Fichas: comecou a rodada na frente, +4 ---------------------------
+    // ---- Riqueza: comecou a rodada na frente, +4 --------------------------
     limpa(); fichas_ini[0] = 40; fichas_ini[1] = 30;
     joga(0, D_FICHAS, 3);
     d = fim();
-    CONFERE(d.total[0] == 7, "Fichas na frente: esperava 7, deu %d", d.total[0]);
+    CONFERE(d.total[0] == 7, "Riqueza na frente: esperava 7, deu %d", d.total[0]);
     limpa(); fichas_ini[0] = 30; fichas_ini[1] = 40;
     joga(0, D_FICHAS, 3);
     d = fim();
-    CONFERE(d.total[0] == 3, "Fichas atras: esperava 3, deu %d", d.total[0]);
+    CONFERE(d.total[0] == 3, "Riqueza atras: esperava 3, deu %d", d.total[0]);
     fichas_ini[0] = fichas_ini[1] = 0;
 
     // ---- Ficha de Fogo: +10 e o maior queima ------------------------------
@@ -8821,6 +10406,230 @@ int main(void)
         int duplas = 0;
         for (int i = 0; i < J[0].n_col; i++) duplas += ad_conta(&J[0].col[i], AD_DUPLA);
         CONFERE(n == 1 && duplas == 2 && o[0].i != 0, "Xerox pela Dupla Face: copia a Dupla Face (%d, %d)", n, duplas);
+        // ---- A Moldura faz agir no pouso os adesivos de pouso dos lados
+        // vizinhos (Massinha, Barro, Chiclete, Xerox, o germe do Infectado), como
+        // se o lado deles tivesse saido; e cada Remendo vizinho soma 2 ao numero
+        // do lado dela. Os outros do lance, a Dupla Face, o Carimbo, nao.
+        {
+            pouso_ad_t m[4] = { 0 };
+            int nm, menor, lado, antes, x;
+#define MOLDURA_D6(i) (J[0].col[i] = (peca_t){ .tipo = D_D6 }, ad_cola(&J[0].col[i], 4, AD_MOLDURA))
+            // A Massinha no 5: o lado mais baixo livre (o 1) ganha o Remendo.
+            for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 5 && m[0].i == 0 && m[0].lados == 1u << 1
+                    && ad_no_lado(&J[0].col[0], 1) == AD_REMENDO, "Moldura: a Massinha vizinha molda no pouso (%d)", nm);
+            d = fim();
+            CONFERE(d.total[0] == 4, "Moldura com Massinha: no fim, nada mais (%d)", d.total[0]);
+            // O lance de verdade: a mesa mostra, com o lado vizinho de onde veio.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); n_pouso = 0; joga_ad(0, 0, 4);
+            adesivos_pousou(0, 0);
+            CONFERE(n_pouso == 1 && pouso_q[0].ad == AD_MASSINHA && pouso_q[0].viz == 5 && pouso_q[0].k == 0,
+                    "Moldura com Massinha no lance: a mesa mostra (%d)", n_pouso);
+            n_pouso = 0;
+            CONFERE(fabsf(ia_futuro(0) - 0.5f) < 0.001f, "IA: a Moldura com a Massinha vizinha vale o Remendo que vem (%.2f)", (double)ia_futuro(0));
+            // O lado vizinho da Moldura de cima esta em jogo: o Remendo novo nao
+            // cai nele (mudaria o numero que o dado ja tirou). Moldura no 2,
+            // Massinha no 3: o 1 esta livre, mas o Remendo vai no 4.
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 2, AD_MOLDURA); ad_cola(&J[0].col[0], 3, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 2);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].lados == 1u << 4 && !ad_no_lado(&J[0].col[0], 1) && remenda(&J[0].col[0], 2) == 2,
+                    "Moldura com Massinha: o Remendo novo nao cai no lado vizinho dela (%d, lados %x)", nm, (unsigned)m[0].lados);
+            // Carimbada (o dado de antes tirou o Carimbo): a Massinha vizinha molda duas vezes.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            ad_cola(&J[0].col[2], 2, AD_CARIMBO);
+            limpa(); joga_ad(0, 2, 2); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 1, m, 4);
+            CONFERE(nm == 2 && ad_no_lado(&J[0].col[0], 1) == AD_REMENDO && ad_no_lado(&J[0].col[0], 2) == AD_REMENDO && m[1].viz == 5,
+                    "Moldura carimbada: a Massinha vizinha duas vezes (%d)", nm);
+            // Carimbada com dois vizinhos de pouso: cada um duas vezes (quatro germes).
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_INFECTADO); ad_cola(&J[0].col[0], 5, AD_INFECTADO);
+            limpa(); joga_ad(0, 2, 2); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 1, m, 4);
+            int germes = 0;
+            for (int i = 0; i < J[0].n_col; i++) germes += ad_conta(&J[0].col[i], AD_INFECTADO);
+            CONFERE(nm == 4 && germes == 6 && m[0].viz == 3 && m[1].viz == 3 && m[2].viz == 5 && m[3].viz == 5,
+                    "Moldura carimbada com dois Infectados: quatro germes (%d, %d)", nm, germes);
+            // O Barro no 3: suja um lado de um dado do oponente.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_BARRO);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            int sujos = 0;
+            for (int i = 0; i < J[1].n_col; i++) sujos += ad_conta(&J[1].col[i], AD_SUJEIRA);
+            CONFERE(nm == 1 && m[0].ad == AD_BARRO && m[0].q == 1 && m[0].viz == 3 && sujos == BARRO_LADOS,
+                    "Moldura: o Barro vizinho suja no pouso (%d, %d)", nm, sujos);
+            for (int i = 0; i < 8; i++) J[1].col[i] = (peca_t){ .tipo = D_D6 };
+            // O Chiclete no 5: o dado gruda, com o lado e o numero da Moldura.
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_CHICLETE); ad_cola(&J[0].col[0], 3, AD_CHICLETE);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_CHICLETE && m[0].viz == 3 && J[0].col[0].chiclete && F[0].chiclete == 1
+                    && chic_valor[0] == 4 && chic_lado[0] == 4, "Moldura: o Chiclete vizinho gruda (um so, com dois) (%d)", nm);
+            // Com a Purpurina: o Chiclete que grudou e a Moldura que o fez agir contam (o outro Chiclete, nao).
+            ad_cola(&J[0].col[1], 6, AD_PURPURINA);
+            joga_ad(0, 1, 6); d = fim();
+            CONFERE(d.total[0] == 4 + 6 + PURPURINA_CADA * 3, "Moldura com dois Chicletes e Purpurina: +9 (%d)", d.total[0]);
+            J[0].col[0].chiclete = 0; F[0].chiclete = 0;
+            // O Xerox no 5: copia o adesivo do lado oposto ao dele (o 2), em outro dado.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_XEROX); ad_cola(&J[0].col[0], 2, AD_CONFETE);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            int confs = 0;
+            for (int i = 0; i < J[0].n_col; i++) confs += ad_conta(&J[0].col[i], AD_CONFETE);
+            CONFERE(nm == 1 && m[0].ad == AD_XEROX && m[0].viz == 5 && m[0].i != 0 && confs == 2,
+                    "Moldura: o Xerox vizinho copia o oposto dele (%d, %d)", nm, confs);
+            // O Infectado no 3: o germe pega no pouso, e os +3 vem no fim, uma vez so.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 3, AD_INFECTADO);
+            limpa(); joga_ad(0, 0, 4);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            germes = 0;
+            for (int i = 0; i < J[0].n_col; i++) germes += ad_conta(&J[0].col[i], AD_INFECTADO);
+            d = fim();
+            int inf_ev = 0;
+            for (int i = 0; i < n_ev; i++) inf_ev += ev_tipo_ad(i, AD_INFECTADO);
+            CONFERE(nm == 1 && m[0].ad == AD_INFECTADO && m[0].viz == 3 && germes == 2 && !ad_no_lado(&J[0].col[0], 5)
+                    && d.total[0] == 4 + INFECTADO_PONTOS && inf_ev == 1,
+                    "Moldura: o Infectado vizinho espalha no pouso e paga +3 uma vez (%d, %d, %d)", nm, germes, d.total[0]);
+            // O Remendo vizinho: +2 no numero do lado da Moldura; os dois, +4.
+            peca_t pm = { .tipo = D_D6 };
+            ad_cola(&pm, 3, AD_MOLDURA); ad_cola(&pm, 2, AD_REMENDO);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 5 && lado == 3 && !antes, "Moldura com um Remendo vizinho: o 3 vale 5 (%d, lado %d)", x, lado);
+            ad_cola(&pm, 4, AD_REMENDO);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 7 && lado == 3 && remenda(&pm, 3) == 7 && remenda(&pm, 2) == 4 && remenda(&pm, 5) == 5,
+                    "Moldura com dois Remendos vizinhos: o 3 vale 7 (%d, lado %d)", x, lado);
+            // Na ponta do dado, um vizinho so: o 1 (so o 2) e o 6 (so o 5).
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 1, AD_MOLDURA); ad_cola(&pm, 2, AD_REMENDO); ad_cola(&pm, 6, AD_REMENDO);
+            CONFERE(remenda(&pm, 1) == 3, "Moldura no 1: so o Remendo do 2 (%d)", remenda(&pm, 1));
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 6, AD_MOLDURA); ad_cola(&pm, 5, AD_REMENDO); ad_cola(&pm, 1, AD_REMENDO);
+            CONFERE(remenda(&pm, 6) == 8, "Moldura no 6: so o Remendo do 5 (%d)", remenda(&pm, 6));
+            pm = (peca_t){ .tipo = D_LASTRO };              // o Lastro vai de 4 a 12: o 4 so tem o 5 de vizinho
+            ad_cola(&pm, 4, AD_MOLDURA); ad_cola(&pm, 3, AD_REMENDO); ad_cola(&pm, 5, AD_REMENDO);
+            CONFERE(remenda(&pm, 4) == 6, "Moldura no 4 do Lastro: so o Remendo do 5 (%d)", remenda(&pm, 4));
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA); ad_cola(&J[0].col[0], 2, AD_MASSINHA); ad_cola(&J[0].col[0], 6, AD_BARRO);
+            limpa(); joga_ad(0, 0, 1);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 2 && ad_no_lado(&J[0].col[0], 3) == AD_REMENDO,
+                    "Moldura no 1: so o vizinho de cima age (o 6 nao e vizinho) (%d)", nm);
+            J[0].col[0] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 6, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_MASSINHA); ad_cola(&J[0].col[0], 1, AD_BARRO);
+            limpa(); joga_ad(0, 0, 6);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 1 && m[0].ad == AD_MASSINHA && m[0].viz == 5 && ad_no_lado(&J[0].col[0], 2) == AD_REMENDO,
+                    "Moldura no 6: so o vizinho de baixo age (%d)", nm);
+            // O Remendo vizinho conta para a Purpurina, e a Moldura que o fez agir tambem.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            MOLDURA_D6(0); ad_cola(&J[0].col[0], 5, AD_REMENDO);
+            ad_cola(&J[0].col[1], 6, AD_PURPURINA);
+            limpa(); joga_ad(0, 0, 6); F[0].lado[0] = 4;     // o 4 da Moldura, valendo 6 com o Remendo
+            joga_ad(0, 1, 6); d = fim();
+            CONFERE(d.total[0] == 6 + 6 + PURPURINA_CADA * 3, "Moldura com Remendo e Purpurina: +9 (%d)", d.total[0]);
+            // Os outros que mexem no numero continuam de fora: o Avesso e a Nota
+            // Dez vizinhos nao viram o dado.
+            pm = (peca_t){ .tipo = D_D6 };
+            ad_cola(&pm, 3, AD_MOLDURA); ad_cola(&pm, 2, AD_AVESSO); ad_cola(&pm, 4, AD_NOTA_DEZ);
+            x = sorteia_peca(D_D6, 0, &pm, sempre_tres, &menor, &lado, &antes);
+            CONFERE(x == 3 && lado == 3 && !antes, "Moldura com Avesso e Nota Dez vizinhos: o 3 fica 3 (%d, lado %d)", x, lado);
+            // Reflexivo, Post-it, Papel Bomba, Bussola, Transparente, Corretivo,
+            // Papel Carbono, Chumbo: nada no pouso nem no fim; a Dupla Face, o
+            // Carimbo, o Holografico, a Purpurina e outra Moldura tambem nao.
+            static const uint8_t FORA[][2] = {
+                { AD_REFLEXIVO, AD_POSTIT }, { AD_BOMBA, AD_BUSSOLA }, { AD_TRANSPARENTE, AD_CORRETIVO },
+                { AD_CARBONO, AD_CHUMBO }, { AD_DUPLA, AD_CARIMBO }, { AD_HOLOGRAFICO, AD_PURPURINA }, { AD_MOLDURA, AD_PATINHO } };
+            for (unsigned c = 0; c < sizeof FORA / sizeof FORA[0]; c++) {
+                for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+                MOLDURA_D6(1); ad_cola(&J[0].col[1], 3, FORA[c][0]); ad_cola(&J[0].col[1], 5, FORA[c][1]);
+                limpa(); joga_ad(0, 0, 2); joga_ad(0, 1, 4); joga_ad(0, 2, 5);
+                nm = adesivos_no_pouso(0, 1, m, 4);
+                d = fim();
+                int esperado = 2 + 4 + 5 + (FORA[c][1] == AD_PATINHO ? PATINHO_PONTOS : 0);   // (o Patinho de fora paga os +2 dele)
+                CONFERE(nm == 0 && remenda(&J[0].col[1], 4) == 4 && d.total[0] == esperado && d.est[0][1] == V_VALIDO && d.est[0][2] == V_VALIDO,
+                        "Moldura: %s e %s vizinhos nao agem (%d, total %d)", ADESIVO[FORA[c][0]].nome, ADESIVO[FORA[c][1]].nome, nm, d.total[0]);
+            }
+            // A Moldura embaixo da Dupla Face nao faz agir os vizinhos dela.
+            for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
+            ad_cola(&J[0].col[0], 1, AD_DUPLA); ad_cola(&J[0].col[0], 6, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_MASSINHA);
+            limpa(); joga_ad(0, 0, 1);
+            nm = adesivos_no_pouso(0, 0, m, 4);
+            CONFERE(nm == 0 && ad_quantos(&J[0].col[0]) == 3, "Dupla Face sobre Moldura: os vizinhos dela nao agem (%d)", nm);
+#undef MOLDURA_D6
+            for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            limpa();
+        }
+        // A Moldura faz agir tambem a Casca de Banana, a Coleira, a armadilha da
+        // Ratoeira e a bolha do Impermeavel - esta ja na rodada, como pela Dupla Face.
+        {
+#define ZERA_COLS() for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            ZERA_COLS();
+            ad_cola(&J[0].col[0], 4, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_CASCA);
+            limpa(); joga_ad(0, 0, 4);
+            CONFERE(cascas_de(0) == 1, "Moldura: a Casca vizinha conta (%d)", cascas_de(0));
+            limpa(); joga_ad(0, 0, 5);
+            CONFERE(cascas_de(0) == 1, "Casca de cima: conta (%d)", cascas_de(0));
+            limpa(); joga_ad(0, 0, 2);
+            CONFERE(cascas_de(0) == 0, "caindo longe da Moldura e da Casca: nenhuma (%d)", cascas_de(0));
+            // A Coleira vizinha cobra o ladrao.
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 4, AD_MOLDURA); ad_cola(&J[1].col[0], 3, AD_COLEIRA);
+            limpa();
+            joga_ad(1, 0, 4);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            d = fim();
+            bool cobrou = false;
+            for (int i = 0; i < n_ev; i++) cobrou |= ev_tipo_ad(i, AD_COLEIRA) && ev[i].alvo_j == 0 && ev[i].valor == COLEIRA_PERDE;
+            CONFERE(d.est[1][0] == V_ROUBADO && cobrou, "Moldura: a Coleira vizinha cobra o Gatuno (%d, %d)", d.est[1][0], cobrou);
+            // O Impermeavel vizinho (e o de baixo, pela Dupla Face): a bolha ja segura o roubo.
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 4, AD_MOLDURA); ad_cola(&J[1].col[0], 5, AD_IMPERMEAVEL);
+            limpa();
+            joga_ad(1, 0, 4);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            CONFERE(impermeavel(1, 0), "Moldura: o Impermeavel vizinho ja protege na rodada");
+            d = fim();
+            CONFERE(d.est[1][0] != V_ROUBADO, "Moldura: o Gatuno bate na bolha do Impermeavel vizinho (%d)", d.est[1][0]);
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 2, AD_DUPLA); ad_cola(&J[1].col[0], 5, AD_IMPERMEAVEL);
+            limpa();
+            joga_ad(1, 0, 2);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            CONFERE(impermeavel(1, 0), "Dupla Face: o Impermeavel de baixo ja protege na rodada");
+            d = fim();
+            CONFERE(d.est[1][0] != V_ROUBADO, "Dupla Face: o Gatuno bate na bolha do Impermeavel de baixo (%d)", d.est[1][0]);
+            ZERA_COLS();
+            J[0].col[0] = (peca_t){ .tipo = D_VIDRO };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA); ad_cola(&J[0].col[0], 2, AD_IMPERMEAVEL);
+            limpa(); joga_ad(0, 0, 1);
+            CONFERE(!vidro_quebra(0, 0), "Moldura: o Vidro que tirou 1 com o Impermeavel vizinho nao se estilhaca");
+            J[0].col[0] = (peca_t){ .tipo = D_VIDRO };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA);
+            limpa(); joga_ad(0, 0, 1);
+            CONFERE(vidro_quebra(0, 0), "sem o Impermeavel vizinho, o Vidro se estilhaca");
+            // A armadilha da Ratoeira vizinha fecha no ataque.
+            ZERA_COLS();
+            ad_cola(&J[0].col[1], 6, AD_MOLDURA); ad_cola(&J[0].col[1], 5, AD_RATOEIRA);
+            limpa();
+            joga_ad(0, 0, 5); joga_ad(0, 1, 6);
+            joga(1, D_CARRASCO, 4);
+            d = fim();
+            int rato = 0;
+            for (int e = 0; e < n_ev; e++) rato += ev[e].tipo == EV_ADESIVO && ev[e].ad == AD_RATOEIRA && ev[e].alvo_j == 1;
+            CONFERE(d.est[0][1] == V_ANULADO && rato == 1, "Moldura: a Ratoeira vizinha fecha no Carrasco (%d, %d)", d.est[0][1], rato);
+            ZERA_COLS();
+#undef ZERA_COLS
+            limpa();
+        }
         // O Mosaico: +1 por adesivo nos seus dados lancados, ele incluido.
         for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[0], 1, AD_LOBO); ad_cola(&J[0].col[0], 2, AD_LOBO);
@@ -9056,15 +10865,16 @@ int main(void)
         desfaz_embrulho();
 
         // O Camaleao atras da Ficha Coringa nao fica de fora da sequencia (so
-        // ela fica): entra e pode cair. O risco dele e o de um d8, nao zero.
+        // ela fica): entra nela. Enquanto a Ficha espera, o dado logo depois
+        // dela nao compara com ninguem: risco 0, e o d8 de antes nao cai.
         modo = M_DOIS; reg_op = REG_NADA;
         limpa();
         joga(0, D_D8, 8); joga_com(0, D_FICHA_CORINGA, 1, sempre_dois);
         F[0].tipo[2] = D_CAMALEAO; F[0].n = 3;
-        CONFERE(risco(0) == 700 / 8, "Camaleao atras da Ficha Coringa: risco %d, esperado %d", risco(0), 700 / 8);
+        CONFERE(risco(0) == 0, "Camaleao atras da Ficha Coringa: risco %d, esperado 0", risco(0));
         joga(0, D_CAMALEAO, 3);
-        CONFERE(F[0].est[0] == V_ANULADO && F[0].est[2] == V_ANULADO && !F[0].curinga[2],
-                "Camaleao atras da Ficha Coringa: entra na sequencia e cai");
+        CONFERE(F[0].est[0] == V_VALIDO && F[0].est[2] == V_VALIDO && !F[0].curinga[2],
+                "Camaleao atras da Ficha Coringa: entra na sequencia, sem comparar com o d8 de antes");
 
         // O Terremoto sem a semente do lance (o Camaleao atras de um Terremoto)
         // nao rola sempre o mesmo numero: o tremor sai da mesa, como a Casca.
@@ -9411,6 +11221,319 @@ int main(void)
     }
 
     achados_desfecho();
+    achados_previa();
+    mesa_em_movimento();
+    escuro_por_tabela();
+
+    // A carga dos sons sob demanda (sons_precisos.inc): o jogo diz ao PC que
+    // sons a cena pode pedir. Os de todo dia, sempre; os de um dado, de um
+    // adesivo e de um acabamento, so com ele numa das bolsas ou na fila.
+    {
+        uint8_t qs[SOM_N], qr[SOM_ROLAS];
+        limpa();
+        modo = M_DOIS; fase = F_ORDEM;
+        J[0].n_col = J[1].n_col = 0;
+        n_voo = 0;
+        material_j[0] = material_j[1] = MAT_MARFIM;
+        int l = dado_sons_precisos(qs, qr);
+        CONFERE(qs[SOM_TIQUE] && qs[SOM_POUSA] && qs[SOM_BATE] && qs[SOM_FICHA] && qs[SOM_VALIDO] && qs[SOM_ANULA]
+                && qs[SOM_FIM] && qs[SOM_DERROTA] && qs[SOM_MENU_PASSA] && qr[SOM_ROLA_FELTRO],
+                "sons precisos: os de todo dia ficam sempre na memoria");
+        CONFERE(!qs[SOM_LASER] && !qs[SOM_AD_BIS] && !qs[SOM_AD_COLA] && !qs[SOM_POUSA_METAL] && !qs[SOM_VAMPIRO]
+                && !qr[SOM_ROLA_METAL] && !l, "sons precisos: sem dados especiais, nenhum som deles (lacos %d)", l);
+        J[1].col[0] = nova_peca(D_LASER);           // o oponente traz um Laser: o raio, a assinatura e o metal
+        J[1].n_col = 1;
+        l = dado_sons_precisos(qs, qr);
+        CONFERE(qs[SOM_LASER] && qs[SOM_AS_RETA] && qs[SOM_POUSA_METAL] && qs[SOM_BATE_METAL] && qs[SOM_BATE_DADO_METAL]
+                && qr[SOM_ROLA_METAL], "sons precisos: o Laser do oponente traz o raio, a assinatura e o metal");
+        CONFERE(!qs[SOM_POUSA_VIDRO] && !qs[SOM_AD_BIS] && !(l & SONS_LACO_MOEDA), "sons precisos: o Laser nao traz o vidro nem adesivo nem a moeda");
+        J[0].col[0] = nova_peca(D_SORTE);           // voce, uma ficha (rola como moeda) com um adesivo num lado
+        J[0].col[0].ad[1] = AD_BIS;
+        J[0].n_col = 1;
+        l = dado_sons_precisos(qs, qr);
+        CONFERE(qs[SOM_AD_BIS] && qs[SOM_AD_COLA] && (l & SONS_LACO_MOEDA) && qs[SOM_LASER],
+                "sons precisos: a ficha com o Bis traz o som do adesivo e a moeda rolando (lacos %d)", l);
+        J[0].n_col = J[1].n_col = 0;                // o que esta na fila conta, mesmo fora das bolsas (mudou de forma)
+        F[0].tipo[0] = D_VAMPIRO; F[0].n = 1;
+        dado_sons_precisos(qs, qr);
+        CONFERE(qs[SOM_VAMPIRO] && qs[SOM_AS_ASAS] && !qs[SOM_LASER], "sons precisos: o Vampiro na fila traz os sons dele");
+        // O material dos dados comuns de cada lado.
+        limpa();
+        J[0].col[0] = nova_peca(D_D6); J[0].n_col = 1;
+        for (int m = 0; m < MAT_N; m++) {
+            material_j[0] = (uint8_t)m;
+            dado_sons_precisos(qs, qr);
+            const acabamento_t *ac = &ACAB[ACAB_MAT[m]];
+            CONFERE(qs[ac->som_pousa] && qs[ac->som_bate] && qs[ac->som_bate_dado] && (ac->rola == SOM_ROLA_FELTRO || qr[ac->rola]),
+                    "sons precisos: o material %d dos dados comuns traz o pouso, as batidas e o laco dele", m);
+        }
+        material_j[0] = MAT_MARFIM;
+        // Todo som sob demanda tem quem o peca: juntando todos os dados, todos
+        // os adesivos e a run, nenhum fica de fora (um som novo posto na faixa
+        // sob demanda sem regra em sp_dado/sp_adesivo so tocaria com engasgo).
+        uint8_t todos[SOM_N] = { 0 }, rolas[SOM_ROLAS] = { 0 };
+        int modo_antes = modo;
+        for (int t = 0; t < D_N; t++)
+            for (int m = 0; m < MAT_N; m += (acab_comum(t) ? 1 : MAT_N)) {
+                material_j[0] = (uint8_t)m;
+                J[0].col[0] = nova_peca(t);
+                dado_sons_precisos(qs, qr);
+                for (int s = 0; s < SOM_N; s++) todos[s] |= qs[s];
+                for (int q = 0; q < SOM_ROLAS; q++) rolas[q] |= qr[q];
+            }
+        material_j[0] = MAT_MARFIM;
+        for (int a = AD_NADA + 1; a < AD_N; a++) {
+            J[0].col[0] = nova_peca(D_D6);
+            J[0].col[0].ad[0] = (uint8_t)a;
+            dado_sons_precisos(qs, qr);
+            for (int s = 0; s < SOM_N; s++) todos[s] |= qs[s];
+        }
+        J[0].n_col = 0;
+        modo = M_DESAFIO;
+        l = dado_sons_precisos(qs, qr);
+        for (int s = 0; s < SOM_N; s++) todos[s] |= qs[s];
+        CONFERE((l & SONS_LACO_MOTOR) && (l & SONS_LACO_GIRO), "sons precisos: na run, o motor do elevador e o giro da roleta (lacos %d)", l);
+        modo = modo_antes;
+        for (int s = 0; s < SOM_N; s++) CONFERE(todos[s], "sons precisos: o som %d e sob demanda e nenhum dado ou adesivo o pede", s);
+        for (int q = 0; q < SOM_ROLAS; q++) CONFERE(rolas[q], "sons precisos: o laco de rolar %d nao e pedido por nenhum dado", q);
+        limpa();
+    }
+    // O medidor de quadros: a linha do painel do som (os lados trocam, como
+    // as outras opcoes; o toque e o clique chegam como TECLA_SOM) e fica guardado.
+    {
+        salva_apaga("medidor");
+        medidor_lido = false;
+        medidor_le();
+        CONFERE(!dado_medidor(), "medidor de quadros: desligado para quem nunca ligou");
+        som_abre();
+        som_cur = som_linha_de(OP_MEDIDOR);
+        som_tecla(KEY_RIGHT);
+        char b[8];
+        CONFERE(dado_medidor() && salva_le("medidor", b, sizeof b) == 1 && b[0] == '1', "medidor de quadros: o lado direito liga e guarda");
+        medidor_lido = false; medidor_on = false;
+        medidor_le();
+        CONFERE(dado_medidor(), "medidor de quadros: volta ligado na proxima vez");
+        som_tecla(TECLA_SOM);                        // o toque (ou o clique) na linha
+        CONFERE(!dado_medidor() && salva_le("medidor", b, sizeof b) == 1 && b[0] == '0', "medidor de quadros: o toque na linha desliga e guarda");
+        som_aberto = false;
+        salva_apaga("medidor");
+    }
+    // O painel de opcoes: a velocidade e uma linha dele (os lados andam para
+    // os dois lados e guardam; o V continua trocando); a tela cheia e o
+    // tamanho da mesa so aparecem quando a plataforma os entrega (dado_janela),
+    // e a velocidade some numa partida online.
+    {
+        jt_cheia = false; jt_mesa = 100;
+        int modo_antes = modo, fase_antes = fase, vel_antes = velocidade;
+        char b[8];
+        modo = M_DESAFIO; fase = F_ORDEM;
+        dado_janela(NULL);
+        CONFERE(som_linha_de(OP_TELA_CHEIA) < 0 && som_linha_de(OP_MESA) < 0, "opcoes: sem a plataforma, a tela cheia e a mesa nao aparecem");
+        CONFERE(som_linha_de(OP_VELOCIDADE) == SOM_CANAIS, "opcoes: a velocidade e a primeira depois dos volumes (%d)", som_linha_de(OP_VELOCIDADE));
+        dado_janela_t jn = { jt_e_cheia, jt_alterna, jt_mesa_agora, jt_muda };
+        dado_janela(&jn);
+        CONFERE(som_linha_de(OP_TELA_CHEIA) > 0 && som_linha_de(OP_MESA) == som_linha_de(OP_TELA_CHEIA) + 1, "opcoes: com a plataforma, a tela cheia e a mesa");
+        som_abre();
+        velocidade = VEL_NORMAL;
+        som_cur = som_linha_de(OP_VELOCIDADE);
+        som_tecla(KEY_RIGHT);
+        CONFERE(velocidade == VEL_MEDIA && salva_le("vel", b, sizeof b) == 1 && b[0] == VEL_GRAVA[VEL_MEDIA], "opcoes: o lado direito passa a velocidade e guarda (%d)", velocidade);
+        som_tecla(KEY_LEFT); som_tecla(KEY_LEFT);
+        CONFERE(velocidade == VEL_RAPIDA, "opcoes: o lado esquerdo volta a velocidade, dando a volta (%d)", velocidade);
+        som_cur = som_linha_de(OP_TELA_CHEIA);
+        som_tecla(KEY_RIGHT);
+        CONFERE(jt_cheia, "opcoes: a tela cheia liga pelo painel");
+        som_tecla(TECLA_SOM);
+        CONFERE(!jt_cheia, "opcoes: e desliga pelo clique na linha");
+        som_cur = som_linha_de(OP_MESA);
+        som_tecla(KEY_LEFT); som_tecla(KEY_LEFT);
+        CONFERE(jt_mesa == 90, "opcoes: o lado esquerdo diminui a mesa de 5 em 5 (%d)", jt_mesa);
+        som_tecla(KEY_RIGHT);
+        CONFERE(jt_mesa == 95, "opcoes: o lado direito aumenta a mesa (%d)", jt_mesa);
+        som_tecla(KEY_DOWN); som_tecla(KEY_DOWN); som_tecla(KEY_DOWN); som_tecla(KEY_DOWN);
+        CONFERE(som_cur == SOM_CANAIS + som_opcoes((int[OP_N]){ 0 }) - 1, "opcoes: o cursor para na ultima linha (%d)", som_cur);
+        modo = M_ONLINE;                             // a partida online: sem a linha da velocidade
+        CONFERE(som_linha_de(OP_VELOCIDADE) < 0 && som_linha_de(OP_LETRA) == SOM_CANAIS, "opcoes: no online a velocidade nao aparece");
+        dado_desenha();
+        CONFERE(som_cur < SOM_CANAIS + som_opcoes((int[OP_N]){ 0 }), "opcoes: o cursor nao fica fora do painel quando uma linha some (%d)", som_cur);
+        som_tecla(KEY_BKSP);
+        CONFERE(!som_aberto, "opcoes: o BACKSPACE (o B do controle) fecha o painel");
+        // O V (o RB do controle) continua trocando, com o aviso.
+        modo = M_DESAFIO; velocidade = VEL_NORMAL; t_aviso_vel = 0;
+        t_elev = t_virada = t_anuncio = t_misterio = 0; t_cort = -1; bolsa_pop = -1; detalhe = -1;   // (o que os testes de antes deixaram na tela)
+        manda_tecla('v');
+        CONFERE(velocidade == VEL_MEDIA && t_aviso_vel > 0, "o V continua trocando a velocidade (%d)", velocidade);
+        t_aviso_vel = 0;
+        velocidade = vel_antes;
+        { char g[2] = { VEL_GRAVA[velocidade], 0 }; salva_grava("vel", g); }
+        dado_janela(NULL);
+        modo = modo_antes; fase = fase_antes;
+    }
+    // O Porquinho na loja: e um item das setas (o controle chega nele) e
+    // quebrar pede sempre a confirmacao, com o foco no "nao" - pelo Q, pelo
+    // ENTER nele ou pelo clique.
+    {
+        salva_apaga("desafio");
+        snprintf(perfis[0].nome, sizeof perfis[0].nome, "TESTE"); perfil_atual = 0; perfis_lidos = true;
+        perfis[0].bolsas = BOLSAS_TODAS;
+        des_dif = 1; des_bolsa = B_PORCO; des_nova_run(); amuleto_escolhido(0);
+        run.porco = 6; run.moedas = 5;
+        abre_loja_run();
+        t_elev = t_virada = t_anuncio = t_misterio = 0; t_cort = -1; t_luz = 0; bolsa_pop = -1; detalhe = -1;
+        CONFERE(fase == F_RLOJA && porco_inteiro() && lj_n_itens() == lj_item_porco() + 1, "Porquinho: e o ultimo item da loja (%d de %d)", lj_item_porco(), lj_n_itens());
+        dado_desenha();
+        cursor = lj_item_tira();
+        manda_tecla(KEY_RIGHT);
+        CONFERE(cursor == lj_item_porco(), "Porquinho: as setas chegam nele (%d)", cursor);
+        manda_tecla(KEY_ENTER);
+        CONFERE(porco_perg_aberta() && lj_porco_cur == 1 && run.porco == 6 && !run.porco_quebrou, "Porquinho: ENTER nele so pergunta, com o foco no nao");
+        manda_tecla(KEY_ENTER);
+        CONFERE(!porco_perg_aberta() && run.porco == 6 && run.moedas == 5 && porco_inteiro(), "Porquinho: responder nao deixa tudo como estava");
+        manda_tecla('q');
+        CONFERE(porco_perg_aberta() && porco_inteiro(), "Porquinho: o Q tambem so pergunta");
+        manda_tecla(KEY_ESC);
+        CONFERE(!porco_perg_aberta() && porco_inteiro() && t_sair < 0, "Porquinho: o ESC fecha a pergunta (e nao pede para sair)");
+        manda_tecla('q');
+        manda_tecla(KEY_TAB);
+        CONFERE(!porco_perg_aberta() && porco_inteiro() && fase == F_RLOJA, "Porquinho: o TAB na pergunta e nao (e nao sai da loja)");
+        // O clique (e o toque) no porco: a pergunta; o clique no "sim" quebra.
+        dado_desenha();
+        dado_mouse(MESA_X0 + 108, MESA_Y0 + 24, 3);
+        CONFERE(porco_perg_aberta() && porco_inteiro(), "Porquinho: um toque nele so pergunta");
+        dado_desenha();
+        dado_mouse(MESA_X0 + 108, MESA_Y0 + 24, 3);     // outro toque no mesmo lugar: fora dos botoes, nada
+        CONFERE(porco_perg_aberta() && porco_inteiro(), "Porquinho: o toque repetido no porco nao responde");
+        manda_tecla(KEY_RIGHT);
+        CONFERE(lj_porco_cur == 1, "Porquinho: a direita fica no nao (sem dar a volta)");
+        manda_tecla(KEY_LEFT);
+        CONFERE(lj_porco_cur == 0, "Porquinho: a esquerda vai ao sim");
+        manda_tecla(KEY_LEFT);
+        CONFERE(lj_porco_cur == 0, "Porquinho: a esquerda segurada fica no sim");
+        manda_tecla(KEY_ENTER);
+        CONFERE(!porco_perg_aberta() && run.porco_quebrou && run.moedas == 11 && !run.porco, "Porquinho: o sim quebra (%d moedas)", run.moedas);
+        CONFERE(cursor < lj_n_itens() && lj_n_itens() == lj_item_tira() + 1, "Porquinho: quebrado, sai das setas (%d de %d)", cursor, lj_n_itens());
+        manda_tecla('q');
+        CONFERE(!porco_perg_aberta(), "Porquinho: quebrado, o Q nao pergunta mais");
+        // Vazio: avisa, sem perguntar.
+        des_bolsa = B_PORCO; des_nova_run(); amuleto_escolhido(0); run.porco = 0; abre_loja_run();
+        t_elev = t_virada = t_anuncio = t_misterio = 0; t_cort = -1; t_luz = 0; bolsa_pop = -1; detalhe = -1;
+        manda_tecla('q');
+        CONFERE(!porco_perg_aberta() && t_lj_aviso > 0 && porco_inteiro(), "Porquinho vazio: so o aviso");
+        t_porco = 0;
+        salva_apaga("desafio");
+        fase = F_ABERTURA; modo = M_UM;
+    }
+    // A Colecao: cima e baixo pulam a pagina inteira (15 pecas), na mesma
+    // casa, dando a volta; a secao troca pelo TAB, pelo V e pelo X (o Y, o RB
+    // e o LB do controle), e o V ali nao mexe na velocidade.
+    {
+        CONFERE(cat_pula_pagina(0, 114, 15, 1) == 15 && cat_pula_pagina(32, 114, 15, 1) == 47, "colecao: a pagina seguinte, na mesma casa");
+        CONFERE(cat_pula_pagina(100, 114, 15, 1) == 113, "colecao: a ultima pagina, mais curta, para na ultima peca (%d)", cat_pula_pagina(100, 114, 15, 1));
+        CONFERE(cat_pula_pagina(107, 114, 15, 1) == 2 && cat_pula_pagina(2, 114, 15, -1) == 107, "colecao: da a volta nas duas pontas");
+        CONFERE(cat_pula_pagina(4, 12, 15, 1) == 4 && cat_pula_pagina(4, 12, 15, -1) == 4, "colecao: com uma pagina so, nao anda");
+        int vel_antes = velocidade, fase_antes = fase;
+        fase = F_CATALOGO; cat_sec = 0; cat_i = 3; t_sair = -1;
+        manda_tecla(KEY_DOWN);
+        CONFERE(cat_sec == 0 && cat_i == 3 + FIL_N, "colecao: baixo pula a pagina e fica na secao (%d, secao %d)", cat_i, cat_sec);
+        manda_tecla(KEY_UP);
+        CONFERE(cat_i == 3, "colecao: cima volta a pagina (%d)", cat_i);
+        manda_tecla(KEY_RIGHT);
+        CONFERE(cat_i == 4, "colecao: os lados continuam de um em um (%d)", cat_i);
+        manda_tecla('v');
+        CONFERE(cat_sec == 1 && velocidade == vel_antes, "colecao: o V passa a secao e nao mexe na velocidade (%d)", cat_sec);
+        manda_tecla('x');
+        manda_tecla('x');
+        CONFERE(cat_sec == 3, "colecao: o X volta a secao, dando a volta (%d)", cat_sec);
+        manda_tecla(KEY_TAB);
+        CONFERE(cat_sec == 0, "colecao: o TAB passa a secao (%d)", cat_sec);
+        cat_i = 0; fase = fase_antes;
+    }
+
+    // O olhar do oponente: so o retrato dele na faixa da mesa olha em volta; os
+    // outros (o mapa, a loja, o fim) olham sempre para a frente. Falando ou
+    // reagindo, olha para voce; montando a fila, para baixo; atras do dado que
+    // rola; de lado um instante depois de perder a rodada.
+    {
+        int modo_v = modo, fase_v = fase, vez_v = vez, perso_v = fala_perso, nv_v = n_voo, quem_v = res_quem;
+        float tf_v = t_fase;
+        modo = M_DESAFIO; fala_perso = 0; t_fala = 0; t_reacao = 0; humor[1] = -1; retrato_ex = -1;
+        fase = F_ORDEM; vez = 1;
+        CONFERE(olhar_agora() == OL_BAIXO, "olhar: montando a fila dele, para baixo (%d)", olhar_agora());
+        vez = 0;
+        CONFERE(olhar_agora() == OL_FRENTE, "olhar: na sua vez de montar, para voce (%d)", olhar_agora());
+        fase = F_ROLANDO; n_voo = 1; voo[0].x = 500; voo[0].y = 60;
+        CONFERE(olhar_agora() == OL_DIR, "olhar: o dado rolando longe, a direita (%d)", olhar_agora());
+        voo[0].x = 80; voo[0].y = 200;
+        CONFERE(olhar_agora() == OL_BAIXO, "olhar: o dado rolando embaixo dele (%d)", olhar_agora());
+        voo[0].x = 300; voo[0].y = 200;
+        CONFERE(olhar_agora() == OL_BAIXO_DIR, "olhar: o dado no meio da mesa (%d)", olhar_agora());
+        t_reacao = 1;
+        CONFERE(olhar_agora() == OL_FRENTE, "olhar: reagindo, para voce (%d)", olhar_agora());
+        t_reacao = 0; t_fala = 2;
+        CONFERE(olhar_agora() == OL_FRENTE, "olhar: falando, para voce (%d)", olhar_agora());
+        t_fala = 0; n_voo = 0;
+        fase = F_RESULTADO; res_quem = 0; t_fase = 1;
+        CONFERE(olhar_agora() == OL_ESQ, "olhar: perdeu a rodada, desvia (%d)", olhar_agora());
+        t_fase = 2.5f;
+        CONFERE(olhar_agora() == OL_FRENTE, "olhar: e volta a olhar para voce (%d)", olhar_agora());
+        res_quem = 1; t_fase = 1;
+        CONFERE(olhar_agora() == OL_FRENTE, "olhar: ganhou a rodada, nao desvia (%d)", olhar_agora());
+        // Fora da faixa, o mesmo retrato olha para a frente; na faixa, olha (o
+        // Monge, de olhos fechados, nao tem pupila para mexer).
+        fase = F_ORDEM; vez = 1;
+        retrato(0, 0, 2, 0, 1.0f, false, 0, RT_H);
+        CONFERE(rosto_olhar == OL_FRENTE && rosto_olhou == OL_FRENTE, "olhar: fora da faixa, sempre para a frente (%d)", rosto_olhar);
+        olhar_na_faixa = true;
+        retrato(0, 0, 2, 0, 1.0f, false, 0, RT_H);
+        CONFERE(rosto_olhou == OL_BAIXO && olho_baixo() && olho_px(0) == 8 && olho_px(1) == 11, "olhar: na faixa, para baixo (%d)", rosto_olhou);
+        fala_perso = 13;
+        retrato(0, 0, 2, 13, 0.5f, false, 0, RT_H);
+        CONFERE(rosto_olhou == OL_FRENTE, "olhar: o Monge de olhos fechados nao mexe a pupila (%d)", rosto_olhou);
+        olhar_na_faixa = false;
+        modo = modo_v; fase = fase_v; vez = vez_v; fala_perso = perso_v; n_voo = nv_v; res_quem = quem_v; t_fase = tf_v;
+    }
+    // Os creditos sobem no tempo de quem le (a velocidade da partida nao os
+    // apressa), param no fim e o ENTER sai a qualquer momento.
+    {
+        int vel_v = velocidade, modo_v = modo;
+        modo = M_DESAFIO; velocidade = VEL_RAPIDA;
+        fase = F_CREDITOS; t_fase = 0;
+        t_elev = t_virada = t_entrada = t_anuncio = t_misterio = 0;
+        for (int i = 0; i < 120; i++) dado_passo(1 / 60.0f);
+        CONFERE(fase == F_CREDITOS && fabsf(t_fase - 2.0f) < 0.01f, "creditos: 2 s sao 2 s em qualquer velocidade (%.2f)", t_fase);
+        dado_desenha();
+        t_fase = 20; dado_desenha();                          // o meio da coluna
+        gfx_letra_maior(true); dado_desenha(); gfx_letra_maior(false);
+        t_fase = 500; dado_desenha();                         // parado no fim
+        t_fase = 3;
+        manda_tecla(KEY_ENTER);
+        CONFERE(fase != F_CREDITOS, "creditos: o ENTER sai no meio da rolagem (fase %d)", fase);
+        velocidade = vel_v; modo = modo_v;
+        fase = F_ABERTURA; modo = M_UM;
+    }
+    // A gente do salao: ninguem para na frente de uma peca de pe no chao, nem
+    // (em dezembro) do pinheiro junto da porta.
+    {
+        bool dez_v = dezembro;
+        dezembro = false;
+        memset(cen_oc, 0, sizeof cen_oc);
+        vao_t v = { 200, 280 };
+        CONFERE(gente_lugar(&v, 48, false) == 240, "gente: no vao livre, o grupo fica no meio (%d)", gente_lugar(&v, 48, false));
+        CONFERE(gente_lugar(&v, 20, true) == 212, "gente: o porteiro, na ponta do vao (%d)", gente_lugar(&v, 20, true));
+        for (int x = 230; x < 250; x++) cen_oc[x - CH_X0] = true;      // um abajur no meio
+        CONFERE(gente_lugar(&v, 48, false) < 0, "gente: o par nao cabe ao lado da peca (%d)", gente_lugar(&v, 48, false));
+        int cx = gente_lugar(&v, 24, false);
+        CONFERE(cx >= 0 && (cx + 12 <= 230 || cx - 12 >= 250), "gente: um so, fora da peca (%d)", cx);
+        for (int x = 200; x < 280; x++) cen_oc[x - CH_X0] = true;
+        CONFERE(gente_lugar(&v, 20, true) < 0, "gente: vao todo tomado, ninguem (%d)", gente_lugar(&v, 20, true));
+        memset(cen_oc, 0, sizeof cen_oc);
+        vao_t porta = { FR_PX1 + 3, FR_PX1 + 32 };
+        CONFERE(gente_lugar(&porta, 20, true) >= 0, "gente: o porteiro cabe junto da porta");
+        dezembro = true;
+        CONFERE(gente_lugar(&porta, 20, true) < 0, "gente: em dezembro o pinheiro fica no lugar do porteiro");
+        dezembro = dez_v;
+        cen_chave = -1;                                       // (o cenario e pintado de novo na proxima vez)
+    }
 
     if (falhas) { printf("%d falhas\n", falhas); return 1; }
     puts("regras ok");

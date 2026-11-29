@@ -136,7 +136,8 @@ static int salao_topo(int p) { return salao_chefe(p) ? 61 : 82; }
 static int mesa_rx(int p) { return salao_chefe(p) ? 40 : 28; }
 static int mesa_ry(int p) { return salao_chefe(p) ? 11 : 10; }
 static int mesa_y(int p)  { return salao_topo(p) + RT_H * salao_esc(p) + mesa_ry(p); }
-static int rotulo_y(int p) { return mesa_y(p) + mesa_ry(p) - 2; }   // a fonte fina desce 6 px do y
+// (nas mesas comuns o rotulo desce 4 px: fica abaixo do pe torneado da mesa)
+static int rotulo_y(int p) { return mesa_y(p) + mesa_ry(p) - 2 + (salao_chefe(p) ? 0 : 4); }   // a fonte fina desce 6 px do y
 // Onde o tapete acaba: logo depois da mesa do fundo, com a franja.
 static int tapete_fim(void) { return estrado_cx() + 34; }
 
@@ -599,8 +600,9 @@ static foto_arranjo_t foto_arranjo(int x, int y, int w, int h, int n, bool amule
     f.yam = f.topo + (int)(f.r + 8 + f.ram);
     return f;
 }
+// (cidade: a run da Cobertura - a vista da cidade a noite no fundo da foto)
 static void foto_da_run(int x, int y, int w, int h, const peca_t *col, const uint8_t *tipos, int n, amul_t am,
-                        const char *legenda, float t)
+                        const char *legenda, float t, bool cidade)
 {
     int fx = x + FOTO_BORDA, fy = y + FOTO_BORDA, fw = w - 2 * FOTO_BORDA, fh = h - FOTO_BORDA - FOTO_BAIXO;
     uint16_t rm[4];
@@ -617,6 +619,29 @@ static void foto_da_run(int x, int y, int w, int h, const peca_t *col, const uin
             float q = d < 14 ? 1 - d / 14.0f : 0;
             gfx_pixel(fx + i, fy + j, bayer(fx + i, fy + j) < q ? C_FELTRO_ESC : C_FELTRO);
         }
+    if (cidade) {                                     // o ceu, as estrelas e os predios, por cima do alto do feltro
+        int ch = fh * 2 / 5;
+        for (int j = 0; j < ch; j++)
+            for (int i = 0; i < fw; i++) {
+                uint32_t r = ruido_xy(i, j + 77);
+                uint16_t c = j < ch / 2 ? RGB(14, 14, 12) : RGB(26, 34, 62);
+                if (j < ch - 8 && r % 97 == 0) c = (r >> 8) % 3 ? C_MARFIM_S : C_BRANCO;
+                gfx_pixel(fx + i, fy + j, c);
+            }
+        for (int bx = 0; bx < fw;) {                  // os predios, com as janelas acesas
+            uint32_t s = ruido_xy(bx, 5);
+            int bw = 7 + (int)(s % 9), bh = 6 + (int)((s >> 5) % (unsigned)(ch - 10));
+            for (int j = 0; j < bh; j++)
+                for (int i = 0; i < bw && bx + i < fw; i++) {
+                    uint16_t c = C_BARRA;
+                    if (i % 3 == 1 && j % 3 == 1 && j > 0 && ruido_xy(bx + i, j) % 3 == 0) c = (ruido_xy(bx, i + j) & 1) ? C_OURO : C_LATAO;
+                    gfx_pixel(fx + bx + i, fy + ch - bh + j, c);
+                }
+            bx += bw + (int)((s >> 11) % 3);
+        }
+        for (int i = 0; i < fw; i++)                  // o parapeito do terraco
+            for (int j = 0; j < 3; j++) gfx_pixel(fx + i, fy + ch + j, j == 0 ? C_ACO : j == 1 ? C_FERRO : C_CHUMBO);
+    }
     ui_contorno(fx - 1, fy - 1, fw + 2, fh + 2, C_BARRA);
     foto_arranjo_t f = foto_arranjo(fx, fy, fw, fh, n, am != 0);
     leque_da_bolsa(f.cx, f.topo, f.R, f.r, col, tipos, n, t);
@@ -656,7 +681,7 @@ static void desenha_run_perdida(void)
     snprintf(s, sizeof s, "%d %s  ·  %d dados na bolsa  ·  %d moedas", run.vitorias,
              run.vitorias == 1 ? "partida vencida" : "partidas vencidas", run.n_col, run.moedas);
     gfx_texto(cx - gfx_largura(s, GFX_FINO) / 2, MESA_Y1 - 50, s, C_TEXTO_M, GFX_FINO, false);
-    teclas_c(GFX_W / 2, MESA_Y1 - 20, "ENTER volta ao menu", C_MARFIM_S);
+    rodape_run("ENTER volta ao menu");               // a dica de botao, no rodape como nas outras telas
 }
 
 // A run vencida: a bolsa campea posta na mesa, o flash e a foto, que fica
@@ -666,77 +691,98 @@ static void foto_clique(float antes, float agora)          // o clique da maquin
 {
     if (des_venceu_run && antes < FOTO_FLASH && agora >= FOTO_FLASH) som_toca(SOM_TIQUE);
 }
+static void nome_na_coluna(int cx, int y, const char *s, int w, uint16_t c);
+// Quem esta na foto da run campea: um retrato grande (3x) na moldura, com o
+// nome embaixo. Voce (o avatar do perfil, contente, com a taca no canto) e o
+// chefe vencido, com a cara de derrota dele.
+static void campea_retrato(int cx, int y, int perso, bool voce, bool coringa)
+{
+    int esc = 3, w = RT_W * esc, h = RT_H * esc, x = cx - w / 2;
+    y += ui_entra(t_fase - (voce ? 0.1f : 0.25f), 0, UI_ENTRA_CARTAO);
+    uint16_t r[4];
+    ui_rampa(voce ? C_LATAO : coringa ? C_REAL : C_OURO, false, r);
+    ui_sombra(x - 3, y - 3, w + 6, h + 6);
+    ui_contorno(x - 3, y - 3, w + 6, h + 6, C_BARRA);
+    int mol = voce ? moldura_atual() : MOL_NENHUMA;   // a moldura que o perfil escolheu
+    if (!mol) ui_aro(x - 2, y - 2, w + 4, h + 4, 2, r, UI_VIVO);
+    gfx_rect(x, y, w, h, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
+    retrato_ex = voce ? EX_ALEGRE : perso == PERSO_CORINGA ? EX_PREOCUPADA : EX_SURPRESA;   // (o Barao: o monoculo caido)
+    retrato_vencido = !voce;
+    retrato(x, y, esc, perso, t_fase + perso * 1.3f, false, 0, RT_H);
+    retrato_ex = -1; retrato_vencido = false;
+    if (mol) moldura_aro(mol, x - 2, y - 2, w + 4, h + 4, false);
+    if (voce) {                                       // a taca, no canto de baixo da moldura
+        int tx = x + w - 4, ty = y + h - 12;
+        gfx_rect(tx - 6, ty - 1, 13, 9, C_BARRA); gfx_rect(tx - 2, ty + 8, 5, 4, C_BARRA); gfx_rect(tx - 4, ty + 11, 9, 4, C_BARRA);
+        gfx_rect(tx - 8, ty + 1, 3, 5, C_BARRA); gfx_rect(tx + 6, ty + 1, 3, 5, C_BARRA);
+        gfx_rect(tx - 5, ty, 11, 3, C_OURO); gfx_rect(tx - 4, ty + 3, 9, 2, C_OURO); gfx_rect(tx - 3, ty + 5, 7, 2, C_LATAO);
+        gfx_rect(tx - 4, ty, 2, 4, C_AMARELO);
+        gfx_rect(tx - 7, ty + 2, 1, 3, C_LATAO); gfx_rect(tx + 7, ty + 2, 1, 3, C_LATAO);
+        gfx_rect(tx - 1, ty + 7, 3, 4, C_LATAO); gfx_rect(tx - 3, ty + 12, 7, 2, C_OURO);
+    }
+    const char *nome = voce ? perfil()->nome : PERSO[perso].nome;
+    nome_na_coluna(cx, y + h + 7, nome, 110, voce ? C_LATAO : C_ROSA);
+}
 static void desenha_run_campea(int n)
 {
-    char s[96], leg[64];
-    txt_sombra_c(GFX_W / 2, MESA_Y0 + 2, "VITÓRIA", C_OURO, 2);
-    txt_c(GFX_W / 2, MESA_Y0 + 40, run.andar >= DES_ANDAR_FINAL ? "Você venceu O CORINGA e fechou o cassino."
-                                                                 : "Você venceu O BARÃO e fechou o cassino.", C_MARFIM, true);
+    char leg[64];
+    bool coringa = run.andar >= DES_ANDAR_FINAL;
+    // Vencido o Coringa, o titulo e a moldura da foto em roxo e ouro.
+    txt_sombra_c(GFX_W / 2, MESA_Y0 + 2, "VITÓRIA", coringa ? RGB(206, 180, 218) : C_OURO, 2);
+    if (coringa) {
+        int tw = gfx_largura("VITÓRIA", 2);
+        gfx_rect(GFX_W / 2 - tw / 2 - 26, MESA_Y0 + 16, 18, 2, C_OURO); gfx_rect(GFX_W / 2 + tw / 2 + 8, MESA_Y0 + 16, 18, 2, C_OURO);
+        gfx_rect(GFX_W / 2 - tw / 2 - 34, MESA_Y0 + 14, 6, 6, C_BARRA); gfx_rect(GFX_W / 2 - tw / 2 - 33, MESA_Y0 + 15, 4, 4, C_REAL);
+        gfx_rect(GFX_W / 2 + tw / 2 + 28, MESA_Y0 + 14, 6, 6, C_BARRA); gfx_rect(GFX_W / 2 + tw / 2 + 29, MESA_Y0 + 15, 4, 4, C_REAL);
+    }
+    int chefe = coringa ? PERSO_CORINGA : dezembro ? PERSO_NOEL : PERSO_CHEFE0 + 2;
+    char fr[96];
+    snprintf(fr, sizeof fr, "Você venceu %s e fechou o cassino.", coringa ? "O CORINGA" : chefe == PERSO_NOEL ? "O PAPAI NOEL" : "O BARÃO");
+    txt_c(GFX_W / 2, MESA_Y0 + 40, fr, C_MARFIM, true);
     uint32_t d = hoje();
     snprintf(leg, sizeof leg, "Run campeã  ·  %s  ·  %02u/%02u/%04u", nome_dif(run.dificuldade),
              (unsigned)(d % 100), (unsigned)(d / 100 % 100), (unsigned)(d / 10000));
     // De cima para baixo, sem um texto por cima do outro: a foto, o aviso do
     // historico logo embaixo dela, o nivel que abriu e as teclas.
-    int fw = 340, fh = 134, fx = GFX_W / 2 - fw / 2, fy = MESA_Y0 + 58;
+    int fw = 340, fh = 134, fx = GFX_W / 2 - fw / 2, fy = MESA_Y0 + 58 + (coringa ? 4 : 0);   // (a moldura roxa nao corta a frase)
     if (t_fase < FOTO_FLASH) {                        // a bolsa vai sendo posta na mesa, ja onde a foto pega
         foto_arranjo_t f = foto_arranjo(fx + FOTO_BORDA, fy + FOTO_BORDA, fw - 2 * FOTO_BORDA,
                                         fh - FOTO_BORDA - FOTO_BAIXO, run.n_col, run_amuletos() != 0);
         leque_da_bolsa(f.cx, f.topo, f.R, f.r, run.col, NULL, run.n_col, t_fase);
         if (t_fase > 1.0f) amuletos_fileira(f.cx, f.yam, run_amuletos(), (int)f.ram);
     } else {
-        foto_da_run(fx, fy, fw, fh, run.col, NULL, run.n_col, run_amuletos(), leg, 9);
+        if (coringa) {                                // a moldura roxa, com os cantos de ouro
+            uint16_t r[4];
+            ui_rampa(C_REAL, false, r);
+            ui_contorno(fx - 4, fy - 4, fw + 8, fh + 8, C_BARRA);
+            ui_aro(fx - 3, fy - 3, fw + 6, fh + 6, 3, r, UI_VIVO);
+            for (int k = 0; k < 4; k++) gfx_rect(k & 1 ? fx + fw - 3 : fx - 3, k & 2 ? fy + fh - 3 : fy - 3, 6, 6, C_OURO);
+        }
+        foto_da_run(fx, fy, fw, fh, run.col, NULL, run.n_col, run_amuletos(), leg, 9, run.dificuldade >= N_NIVEIS);
         float q = (t_fase - FOTO_FLASH) / 0.35f;      // o flash: a tela clareia e volta
         if (q < 1) gfx_rect_alfa(MESA_X0, MESA_Y0, MESA_X1 - MESA_X0, MESA_Y1 - MESA_Y0, C_BRANCO, (int)(220 * (1 - q)));
         else txt_c(GFX_W / 2, fy + fh + 3, "a foto fica no seu histórico", C_TEXTO_M, false);
     }
+    // Gente na foto: voce de um lado, o chefe vencido do outro.
+    int col0 = MESA_X0 + 8, col1 = MESA_X1 - 8;
+    if (avatar_retrato() >= 0) campea_retrato((col0 + fx) / 2, fy + 14, avatar_retrato(), true, coringa);
+    campea_retrato((fx + fw + col1) / 2, fy + 14, chefe, false, coringa);
     if (n) nov_linha_fim(MESA_Y1 - 42);               // o que abriu vem depois, card a card
-    snprintf(s, sizeof s, "%s", n ? "ENTER mostra as novidades" : "ENTER segue");
-    teclas_c(GFX_W / 2, MESA_Y1 - 20, s, C_MARFIM_S);
+    rodape_run(n ? "ENTER mostra as novidades" : "ENTER segue");   // a dica de botao, no rodape
 }
 
 static void desenha_fim_run(void)
 {
     ui_escurece(MESA_X0, MESA_Y0, MESA_X1 - MESA_X0, MESA_Y1 - MESA_Y0, 90);
     faixa_run(0);
+    if (des_venceu_run) desenha_confete(false);       // o papel da festa, por cima do feltro escurecido e por baixo da foto
     if (des_venceu_run) desenha_run_campea(nov_quantas());
     else desenha_run_perdida();
 }
 
-// Os creditos: so depois de vencer uma run, de qualquer andar. Cada linha
-// entra um instante depois da anterior.
-static void desenha_creditos(void)
-{
-    static const struct { const char *s; int tipo; } L[] = {
-        { "Dado em Casa, criado por ERICZ", 0 },
-        { "Sons", 1 },
-        { "Dados, feltro e madeira: dice-box-threejs, de 3D Dice (MIT)", 2 },
-        { "Teclado: jRhodes3d, um Rhodes de 1977 gravado por J. Learman", 2 },
-        { "Baixo e sax: Karoryfer, coleção tonejs-instruments (CC BY 3.0)", 2 },
-        { "Vibrafone, celesta e outros: FluidR3 GM, de Frank Wen (CC BY 3.0)", 2 },
-        { "Fontes", 1 },
-        { "Jersey 10, Tiny5 e Bitcount Prop Single (SIL Open Font License)", 2 },
-        { "Obrigado por jogar.", 3 },
-    };
-    ui_escurece(MESA_X0, MESA_Y0, MESA_X1 - MESA_X0, MESA_Y1 - MESA_Y0, 110);
-    faixa_run(0);
-    const int y0 = MESA_Y0 + 6;                                 // cabe todo dentro do feltro
-    painel(y0, MESA_Y1 - 6 - y0, 520);
-    txt_sombra_c(GFX_W / 2, y0 + 8, "CRÉDITOS", C_OURO, 2);
-    int y = y0 + 48;
-    for (int i = 0; i < (int)(sizeof L / sizeof L[0]); i++) {
-        if (L[i].tipo == 1 || L[i].tipo == 3) y += 4;          // folga antes de cada bloco
-        if (t_fase > 0.2f + i * 0.08f) {
-            switch (L[i].tipo) {
-            case 0: txt_c(GFX_W / 2, y, L[i].s, C_MARFIM, true);  break;
-            case 1: txt_c(GFX_W / 2, y, L[i].s, C_LATAO, true);   break;
-            case 2: txt_c(GFX_W / 2, y, L[i].s, C_TEXTO_M, false); break;
-            default: txt_c(GFX_W / 2, y, L[i].s, C_OURO, true);   break;
-            }
-        }
-        y += L[i].tipo == 2 ? LINHA_FINA : L[i].tipo == 1 ? 18 : 20;
-    }
-    teclas_c(GFX_W / 2, y + 10, "ENTER volta ao menu", C_MARFIM_S);
-}
+// Os creditos: so depois de vencer uma run, de qualquer andar. Rolando, com
+// o elenco: no fim de predio_salas.inc (usam as salas e a gente do predio).
+static void desenha_creditos(void);
 
 // As moedas da vitoria, em fileira: entram uma a uma (andamento.inc), a
 // ultima pulando, com um brilho. Embaixo de cada grupo, de onde veio (a mesa,
@@ -820,27 +866,67 @@ static void nome_na_coluna(int cx, int y, const char *s, int w, uint16_t c)
 }
 
 // Tela do fim de uma partida da run (por cima da mesa, como a normal).
-#define FIM_PAINEL_W 460
+// O painel deixa de cada lado uma coluna do feltro: na da esquerda cabe o
+// retrato do oponente, longe do filete da moldura, com o nome numa linha.
+#define FIM_PAINEL_W 404
+// O letreiro de quem nao venceu (DERROTA, EMPATE) entra letra por letra:
+// cada uma cai uns pixels e assenta; na ultima, a mesa treme (passo.inc).
+#define FIM_LETRA_0  0.36f               // a primeira letra, depois de a placa entrar
+#define FIM_LETRA_DT 0.07f               // de uma letra para a outra
+#define FIM_LETRA_T  0.16f               // a queda de cada uma
+static const char *fim_letreiro(void) { return venc_partida == 2 ? "EMPATE" : "DERROTA"; }
+static float fim_letreiro_t(void) { return FIM_LETRA_0 + ((int)strlen(fim_letreiro()) - 1) * FIM_LETRA_DT + FIM_LETRA_T; }
+static void fim_letreiro_desenha(int cx, int y, uint16_t cor)
+{
+    const char *s = fim_letreiro();
+    int n = (int)strlen(s), x = cx - gfx_largura(s, 3) / 2;
+    for (int i = 0; i < n; i++) {
+        char l[2] = { s[i], 0 }, antes[16];
+        snprintf(antes, sizeof antes, "%.*s", i, s);
+        float q = (t_fim_partida - FIM_LETRA_0 - i * FIM_LETRA_DT) / FIM_LETRA_T;
+        if (q <= 0) continue;
+        int dy = q >= 1 ? 0 : -(int)((1 - q * q) * 14);
+        int lx = x + gfx_largura(antes, 3);
+        gfx_texto(lx + 3, y + dy + 3, l, C_SOMBRA, 3, true);
+        gfx_texto(lx, y + dy, l, q < 1 ? gfx_mistura(cor, C_BRANCO, 45) : cor, 3, true);
+    }
+}
+// Na derrota, as fichas saem da sua faixa e vao, uma a uma, para o oponente,
+// que comemora: o retrato da uns pulinhos, com o rosto de quem ganhou.
+#define FIM_FICHAS_N  7
+#define FIM_FICHA_DT  0.09f
+#define FIM_FICHA_T   0.6f
 static void desenha_fim_partida_run(void)
 {
-    int C0 = CENTRO + ui_entra(t_fase, 0, 2 * UI_ENTRA_PLACA);   // a placa entra (interface.inc)
     int alto = 150 + (venc_partida == 0 && des_marco >= 0 ? 18 : 0) + (venc_partida == 0 && des_presente >= 0 ? 18 : 0)
              + (venc_partida == 1 && des_primeira_derrota ? 30 : 0);
+    // (o painel mais alto sobe um pouco: a ultima palavra do oponente cabe embaixo dele, dentro do feltro)
+    int C0 = CENTRO - (alto - 150) / 2 + ui_entra(t_fim_partida, 0, 2 * UI_ENTRA_PLACA);   // a placa entra (interface.inc)
     painel(C0 - 70, alto, FIM_PAINEL_W);
-    // O oponente, grande, na margem a esquerda do painel (o da faixa sai
-    // nesta tela: e o mesmo), com o nome embaixo, sem passar do painel.
+    bool perdeu = venc_partida == 1;
+    float depois = t_fim_partida - fim_letreiro_t();                       // desde que o letreiro assentou
+    int rcx = -1, rcy = 0;                                          // o meio do retrato (as fichas vao para la)
+    // O oponente, grande, na coluna a esquerda do painel (o da faixa sai
+    // nesta tela: e o mesmo), com o nome embaixo.
     if (fala_perso >= 0) {
         int esc = 3, w = RT_W * esc, h = RT_H * esc;
-        int borda = GFX_W / 2 - FIM_PAINEL_W / 2 - 5, rx = MESA_X0 + (borda - MESA_X0 - w) / 2, ry = C0 - 70;
+        int borda = GFX_W / 2 - FIM_PAINEL_W / 2 - 5, col0 = MESA_X0 + 10;   // (a coluna comeca depois do filete)
+        int rx = col0 + (borda - col0 - w) / 2, ry = C0 - 66;
+        if (perdeu && depois > 0 && depois < 1.8f)                  // comemora: pulinhos que vao acalmando
+            ry -= (int)(fabsf(sinf(depois * 8.5f)) * 5 * (1 - depois / 1.8f));
         uint16_t r[4];
         ui_rampa(perso_chefe(fala_perso) ? C_OURO : C_LATAO, false, r);
         ui_sombra(rx - 3, ry - 3, w + 6, h + 6);
         ui_contorno(rx - 3, ry - 3, w + 6, h + 6, C_BARRA);
         ui_aro(rx - 2, ry - 2, w + 4, h + 4, 2, r, UI_VIVO);
         gfx_rect(rx, ry, w, h, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
+        int humor_dele = humor[1];
+        if (perdeu && depois > 0) humor[1] = perso_chefe(fala_perso) ? EX_DESDEM : EX_ALEGRE;   // ganhou: o rosto diz
         retrato(rx, ry, esc, fala_perso, t_fase + fala_perso * 1.3f, fala_digitando(), 0, RT_H);
+        humor[1] = humor_dele;
         dica_zona(rx, ry, w, h, DICA_TRUNFO, fala_perso);
-        nome_na_coluna(rx + w / 2, ry + h + 7, PERSO[fala_perso].nome, borda - MESA_X0 - 2, C_ROSA);
+        nome_na_coluna(col0 + (borda - col0) / 2, C0 - 66 + h + 7, PERSO[fala_perso].nome, borda - col0, C_ROSA);
+        rcx = rx + w / 2; rcy = C0 - 66 + h - 12;                   // (no peito dele, sem cobrir o rosto)
     }
     placa_placar(C0 - 70);                                          // o placar final, acima do painel
     if (venc_partida == 0) {
@@ -865,32 +951,45 @@ static void desenha_fim_partida_run(void)
         }
         teclas_c(GFX_W / 2, yd - (saque_pronto && t_saque < 0.15f ? 2 : 0), dica, saque_pronto ? C_MARFIM : C_TEXTO_M);
     } else {
-        txt_sombra_c(GFX_W / 2, C0 - 58, venc_partida == 2 ? "EMPATE" : "DERROTA", C_VINHO_CLR, 3);
-        txt_c(GFX_W / 2, C0 + 6, des_saiu ? "Você saiu da mesa: conta como derrota, e a run termina."
-                                     : venc_partida == 2 ? "Empate não passa de mesa: a run termina aqui."
-                                                         : "A run termina aqui.", C_MARFIM, true);
+        fim_letreiro_desenha(GFX_W / 2, C0 - 58, C_VINHO_CLR);
+        // O resto vem depois do letreiro, uma linha de cada vez.
+        if (depois > 0.05f) {
+            const char *l = des_saiu ? "Você saiu da mesa: conta como derrota, e a run termina."
+                          : venc_partida == 2 ? "Empate não passa de mesa: a run termina aqui." : "A run termina aqui.";
+            int f = gfx_largura(l, 1) <= FIM_PAINEL_W - 24 ? 1 : GFX_FINO;   // a frase comprida vai na fina
+            gfx_texto(GFX_W / 2 - gfx_largura(l, f) / 2, C0 + 6 + ui_entra(depois - 0.05f, 0, 6), l, C_MARFIM, f, f == 1);
+        }
         int yt = C0 + 46;
-        if (venc_partida == 1 && des_primeira_derrota) {   // a 1a derrota: o motivo e uma dica
+        if (perdeu && des_primeira_derrota) {      // a 1a derrota: o motivo e uma dica
             char m[96];
             if (fim_motivo == FM_FICHAS)
                 snprintf(m, sizeof m, "Faltaram fichas para a entrada da %dª rodada.", fim_rodada);
             else snprintf(m, sizeof m, "As %d rodadas acabaram com você atrás: %d fichas contra %d.",
                           DES_RODADAS, J[0].fichas, J[1].fichas);
-            txt_c(GFX_W / 2, C0 + 24, m, C_MARFIM_S, false);
+            if (depois > 0.25f) {
+                int fm = gfx_largura(m, GFX_FINO) <= FIM_PAINEL_W - 24 ? GFX_FINO : GFX_MIUDO;
+                gfx_texto(GFX_W / 2 - gfx_largura(m, fm) / 2, C0 + 24 + (fm == GFX_MIUDO ? 3 : 0), m, C_MARFIM_S, fm, false);
+            }
             const char *d = "Dica: sequências maiores pontuam mais. Cabem até 4 dados.";
             int f = gfx_largura(d, GFX_FINO) <= FIM_PAINEL_W - 24 ? GFX_FINO : GFX_MIUDO;
-            gfx_texto(GFX_W / 2 - gfx_largura(d, f) / 2, C0 + 42 + (f == GFX_MIUDO ? 3 : 0), d, C_OURO, f, false);
+            if (depois > 0.45f) gfx_texto(GFX_W / 2 - gfx_largura(d, f) / 2, C0 + 42 + (f == GFX_MIUDO ? 3 : 0), d, C_OURO, f, false);
             yt += 30;
         }
-        teclas_c(GFX_W / 2, yt, "ENTER segue", C_MARFIM_S);
+        if (depois > 0.6f) teclas_c(GFX_W / 2, yt, "ENTER segue", C_MARFIM_S);
+        // As suas fichas indo para ele.
+        if (perdeu && rcx >= 0)
+            for (int i = 0; i < FIM_FICHAS_N; i++) {
+                float q = (depois - 0.1f - i * FIM_FICHA_DT) / FIM_FICHA_T;
+                if (q <= 0 || q >= 1) continue;
+                float e = q * q * (3 - 2 * q);
+                float fx = ficha_px[0] + (rcx - ficha_px[0]) * e, fy = ficha_py[0] + (rcy - ficha_py[0]) * e - sinf(q * 3.1416f) * 30;
+                ficha((int)fx, (int)fy, i % 3 == 0 ? C_LATAO : (i % 3 == 1 ? C_VINHO : C_MARFIM_S));
+            }
     }
-    if (fala_perso >= 0 && fala_txt[0]) {                 // a ultima palavra dele, letra por letra
-        char q[80];
-        snprintf(q, sizeof q, "\"%s\"", fala_txt);
-        int x0 = GFX_W / 2 - gfx_largura(q, fonte_de(false)) / 2;
-        const char *dito = fala_dita_txt();
-        snprintf(q, sizeof q, "\"%s%s", dito, strlen(dito) == strlen(fala_txt) ? "\"" : "");
-        txt(x0, C0 - 70 + alto + 8, q, C_ROSA, false);
+    if (fala_perso >= 0 && fala_txt[0] && rcx >= 0) {     // a ultima palavra dele: o balao de sempre, saindo do retrato
+        balao_x_min = MESA_X0 + 10; balao_x_max = MESA_X1 - 10;   // (embaixo do painel; fica ate a tela fechar)
+        balao_em(rcx, C0 - 70 + alto - 3, fala_txt, fala_dita_txt(), sai_mola(fminf(1, fala_dita / 0.2f)));
+        balao_x_max = 0;
     }
 }
 

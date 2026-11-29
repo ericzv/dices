@@ -294,11 +294,52 @@ static void ui_cartao(int x, int y, int w, int h, bool foco, uint16_t cor)
 // ---------------------------------------------------------------------------
 // 'y' e a beira de onde ele sai; 'dir' -1 sobe (fila de baixo), +1 desce
 // (fila de cima): sempre para o meio da mesa.
+// O que aparece no meio da mesa (o menu jogar/parar, a aposta, a placa do
+// veredito e a do resultado) reserva a faixa dele com flutua_reserva: o
+// numero para antes dela em vez de entrar por baixo. Se nem parado ele cabe
+// entre o dado e a faixa (com dois na mesa o menu fica perto da fila de quem
+// joga), quem reservou espera um instante (uns 0,2 s) e o numero some mais
+// depressa.
 typedef struct { int16_t x, y; int8_t dir; float t, atraso; char s[12]; uint16_t cor; } flutua_t;
 #define MAX_FLUT 16
 #define FLUT_T 0.95f
+#define FLUT_SOBE 14                        // quanto ele anda, em pixels
+#define FLUT_ALT  22                        // a cifra na escala 2, com o contorno
+#define FLUT_FOLGA 3                        // entre ele e a faixa reservada
 static flutua_t flut[MAX_FLUT];
 static int n_flut;
+static int flut_res[4];                     // a faixa reservada neste quadro: x0, x1, y0, y1 (x1 <= x0: nenhuma)
+static bool flut_pressa;                    // ha numero no caminho de um menu: o relogio deles corre
+static unsigned flut_quadro, flut_res_visto;   // o quadro de agora e o ultimo em que quem reservou se desenhou
+static int flut_res_quem = -1;              // quem foi (FR_*): a placa do veredito na tela nao deixa o menu entrar por cima do numero
+enum { FR_VEREDITO, FR_MENU, FR_APOSTA, FR_RESULTADO };
+
+// Quanto o numero f ainda pode andar sem entrar na faixa reservada (< 0: nem
+// parado cabe); FLUT_SOBE se ela nao esta no caminho dele.
+static int flutua_livre(const flutua_t *f)
+{
+    int meia = gfx_largura(f->s, 2) / 2 + 1;
+    if (flut_res[1] <= flut_res[0] || f->x + meia < flut_res[0] || f->x - meia > flut_res[1]) return FLUT_SOBE;
+    int livre = f->dir < 0 ? f->y - FLUT_ALT - FLUT_FOLGA - flut_res[3] : flut_res[2] - FLUT_FOLGA - FLUT_ALT - f->y;
+    // (o que nasceu do outro lado da faixa nao tem nada com ela)
+    if (f->dir < 0 ? f->y < flut_res[2] : f->y > flut_res[3]) return FLUT_SOBE;
+    return livre > FLUT_SOBE ? FLUT_SOBE : livre;
+}
+// Reserva a faixa (x0..x1, y0..y1) do que vai ser desenhado no meio da mesa.
+// Com 'espera', devolve false enquanto houver numero que nao cabe ao lado
+// dela: quem chama ainda nao se desenha. Quem ja apareceu nao some de novo
+// por causa de um numero que nasceu depois.
+static bool flutua_reserva(int quem, int x0, int x1, int y0, int y1, bool espera)
+{
+    bool ja = flut_res_quem == quem && (flut_res_visto == flut_quadro - 1 || flut_res_visto == flut_quadro);
+    flut_res[0] = x0; flut_res[1] = x1; flut_res[2] = y0; flut_res[3] = y1;
+    if (espera && !ja)
+        for (int i = 0; i < n_flut; i++)
+            if (flut[i].atraso <= 0 && flutua_livre(&flut[i]) < 0) { flut_pressa = true; return false; }
+    flut_res_visto = flut_quadro;
+    flut_res_quem = quem;
+    return true;
+}
 
 static void flutua(int x, int y, int dir, uint16_t cor, float atraso, const char *fmt, int v)
 {
@@ -311,6 +352,8 @@ static void flutua(int x, int y, int dir, uint16_t cor, float atraso, const char
 static void flutua_passo(float dt)
 {
     int n = 0;
+    if (flut_pressa) dt *= 3;                // um menu espera por eles
+    flut_pressa = false;
     for (int i = 0; i < n_flut; i++) {
         if (flut[i].atraso > 0) flut[i].atraso -= dt;
         else flut[i].t += dt;
@@ -326,8 +369,10 @@ static void desenha_flutua(void)
         if (f->atraso > 0) continue;
         float q = f->t / FLUT_T, sobe = 1 - (1 - q) * (1 - q);    // sai rapido e assenta
         // Na escala 2 a cifra vai da linha 10 (topo) a 30 (base) do glifo.
-        int y = f->dir < 0 ? f->y - 2 * FONTE_BASE - (int)(sobe * 14)
-                           : f->y - 10 + (int)(sobe * 14);
+        int anda = (int)(sobe * FLUT_SOBE), livre = flutua_livre(f);
+        if (anda > livre) anda = livre < 0 ? 0 : livre;
+        int y = f->dir < 0 ? f->y - 2 * FONTE_BASE - anda
+                           : f->y - 10 + anda;
         // No fim ele escurece em dois passos, em cores da paleta, ate sumir.
         uint16_t c = q < 0.7f ? f->cor : q < 0.85f ? gfx_mistura(f->cor, C_FELTRO, 45) : gfx_mistura(f->cor, C_FELTRO, 75);
         int x = f->x - gfx_largura(f->s, 2) / 2;
@@ -363,14 +408,28 @@ static bool eh_tecla(const char *p, int n)
 // do Xbox, ou a cruz, a bola, o quadrado e o triangulo do PlayStation -, o
 // direcional no lugar das setas e o nome dos outros.
 static int controle_estilo;
+static int controle_estilo_de[2];           // o de cada controle ligado (o primeiro e o do JOGADOR 1); 0: desligado
+static bool ctrl_aberto;                    // painel_controles.inc
+static bool som_aberto;                     // painel_som.inc
 void dado_controle(int estilo) { controle_estilo = estilo; }
+void dado_controle_de(int qual, int estilo) { if (qual >= 0 && qual < 2) controle_estilo_de[qual] = estilo; }
+// Os botoes que as dicas mostram: os do ultimo controle usado. Com dois na
+// mesma mesa e dois controles ligados, os do controle de quem escolhe agora
+// (um pode ser de Xbox e o outro de PlayStation).
+static int dica_estilo(void)
+{
+    if (controle_estilo == CONTROLE_NENHUM || ctrl_aberto || som_aberto) return controle_estilo;   // (no teclado; ou os paineis dos controles e do som, de quem os abriu)
+    int v = dado_vez_do_controle();
+    if (v >= 0 && v < 2 && controle_estilo_de[0] && controle_estilo_de[1]) return controle_estilo_de[v];
+    return controle_estilo;
+}
 enum { BT_BAIXO, BT_DIREITA, BT_ESQUERDA, BT_CIMA };
 
 static void desenha_botao_face(int cx, int cy, int qual)
 {
     gfx_disco(cx, cy + 1, 8, C_BARRA);                              // a sombra
     gfx_disco(cx, cy, 8, C_BARRA);                                  // o contorno
-    if (controle_estilo == CONTROLE_PS) {
+    if (dica_estilo() == CONTROLE_PS) {
         static const uint16_t COR[4] = { RGB(124, 160, 220), RGB(214, 92, 96), RGB(226, 164, 168), RGB(112, 196, 150) };
         uint16_t c = COR[qual];
         gfx_disco(cx, cy, 7, C_EBANO_B);
@@ -415,17 +474,34 @@ static void desenha_direcional(int x, int y)
     gfx_rect(x + 14, y + 7, 2, 2, C_MARFIM);
 }
 
+// O direcional com um lado so aceso (lado: -1 o esquerdo, 1 o direito; 0: o
+// de cima e o de baixo): o "<", o ">" e o "↑↓" das dicas, no controle.
+static void desenha_direcional_lado(int x, int y, int lado)
+{
+    desenha_direcional(x, y);
+    gfx_rect(x + 8, y + 2, 2, 2, C_CINZA);                           // as pontas, apagadas
+    gfx_rect(x + 8, y + 13, 2, 2, C_CINZA);
+    gfx_rect(x + 2, y + 7, 2, 2, C_CINZA);
+    gfx_rect(x + 14, y + 7, 2, 2, C_CINZA);
+    if (lado) gfx_rect(lado < 0 ? x + 1 : x + 12, y + 6, 5, 5, C_OURO);   // e o lado aceso, cheio
+    else { gfx_rect(x + 7, y + 1, 4, 5, C_OURO); gfx_rect(x + 7, y + 11, 4, 5, C_OURO); }
+}
+
 // A tecla de rot (n letras) no controle: o botao de face (0..3), o direcional
-// (4), ou o nome do botao em 'nome'; -1: o controle nao tem (fica a tecla).
+// (4; 6 e 7: so o lado esquerdo ou o direito dele, o "<" e o ">"; 8: o de cima
+// e o de baixo, o "↑↓"), ou o nome do botao em 'nome'; -1: o controle nao tem
+// (fica a tecla).
 static int botao_da_tecla(const char *rot, int n, const char **nome)
 {
-    bool xbox = controle_estilo != CONTROLE_PS;
+    bool xbox = dica_estilo() != CONTROLE_PS;
     *nome = NULL;
     if (n == 5 && !strncmp(rot, "ENTER", 5)) return BT_BAIXO;
     if (n == 9 && !strncmp(rot, "BACKSPACE", 9)) return BT_DIREITA;
     if (n == 3 && !strncmp(rot, "TAB", 3)) return BT_CIMA;
     if (n == 1 && rot[0] == 'I') return BT_ESQUERDA;
-    if ((n == 5 && !strncmp(rot, "setas", 5)) || eh_setas_v(rot, n)) return 4;
+    if (n == 5 && !strncmp(rot, "setas", 5)) return 4;
+    if (eh_setas_v(rot, n)) return 8;
+    if (n == 1 && (rot[0] == '<' || rot[0] == '>')) return rot[0] == '<' ? 6 : 7;
     if (n == 3 && !strncmp(rot, "ESC", 3)) *nome = xbox ? "START" : "OPTIONS";
     else if (n == 1 && rot[0] == 'B') *nome = xbox ? "VIEW" : "SHARE";
     else if (n == 1 && rot[0] == 'X') *nome = xbox ? "LB" : "L1";
@@ -439,13 +515,17 @@ static int botao_da_tecla(const char *rot, int n, const char **nome)
 static int tecla(int x, int y, const char *rot, int n, bool desenha)
 {
     const char *nome = NULL;
-    int bt = controle_estilo ? botao_da_tecla(rot, n, &nome) : -1;
+    int bt = dica_estilo() ? botao_da_tecla(rot, n, &nome) : -1;
     if (bt >= 0 && bt < 4) {
         if (desenha) desenha_botao_face(x + 9, y + 8, bt);
         return 19;
     }
     if (bt == 4) {
         if (desenha) desenha_direcional(x, y);
+        return 18;
+    }
+    if (bt >= 6 && bt <= 8) {
+        if (desenha) desenha_direcional_lado(x, y, bt == 6 ? -1 : bt == 7 ? 1 : 0);
         return 18;
     }
     if (nome) { rot = nome; n = (int)strlen(nome); }
@@ -716,7 +796,7 @@ static int ui_entra(float t, int i, int dist)
 // No toque (celular, tablet) nao ha "passar por cima": nas telas de jogo
 // (a partida, a loja, o mapa, os amuletos, a escolha da bolsa) as areas que
 // fazem alguma coisa pedem dois toques - o primeiro escolhe e mostra o que e,
-// o segundo confirma. Voltar, olhar a bolsa, o som, a velocidade e os menus
+// o segundo confirma. Voltar, olhar a bolsa, o painel de opcoes e os menus
 // seguem com um toque so.
 // ---------------------------------------------------------------------------
 typedef struct { int16_t x, y, w, h; int *var; int val; int tecla; bool confirma; } zona_clique_t;
@@ -740,8 +820,8 @@ static void zona_clique(int x, int y, int w, int h, int *var, int val, int tecla
 {
     if (n_zonas >= MAX_ZONAS) return;
     // So olhar (ou voltar) nao pede confirmacao: setas, ESC, BACKSPACE, a
-    // bolsa e o som (>= 0x200), a velocidade e os detalhes.
-    bool so_olha = !tecla || tecla == KEY_BKSP || tecla == KEY_ESC || tecla >= KEY_UP || tecla == 'v' || tecla == 'i';
+    // bolsa e o som (>= 0x200), o menu de opcoes e os detalhes.
+    bool so_olha = !tecla || tecla == KEY_BKSP || tecla == KEY_ESC || tecla >= KEY_UP || tecla == 'm' || tecla == 'i';
     zonas[n_zonas++] = (zona_clique_t){ (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, var, val, tecla,
                                         fase_de_acao() && !so_olha };
 }
@@ -795,7 +875,9 @@ enum { DICA_DADO, DICA_AMULETO, DICA_TRUNFO, DICA_ADESIVO };
 #define DICA_EMBRULHO D_N                // o id do dado embrulhado pelo Papai Noel (nao diz qual e)
 // dono: de quem e a bolsa do dado (0 e 1, os jogadores; 2, a bolsa da run
 // fora da partida; -1, nao se sabe), para os adesivos que contam a bolsa.
-typedef struct { int16_t x, y, w, h; uint8_t tipo, id, com_peca; int8_t dono; peca_t pc; } dica_t;
+// mao: o dado esta na mao de quem joga (o jogador + 1; 0: em outro lugar), para
+// a dica dizer quando o poder dele nao vale agora (poder_desligado).
+typedef struct { int16_t x, y, w, h; uint8_t tipo, id, com_peca; int8_t dono; peca_t pc; int8_t mao; } dica_t;
 #define MAX_DICAS 64
 static dica_t dicas[MAX_DICAS];
 static int n_dicas;
@@ -816,6 +898,13 @@ static void dica_peca(int x, int y, int w, int h, const peca_t *p)
         dicas[n_dicas - 1].pc = *p;
         dicas[n_dicas - 1].dono = (int8_t)dono_da_peca(p);
     }
+}
+// A de um dado na mao de j, na hora de montar a sequencia.
+static void dica_peca_mao(int x, int y, int w, int h, const peca_t *p, int j)
+{
+    int n = n_dicas;
+    dica_peca(x, y, w, h, p);
+    if (n_dicas > n) dicas[n_dicas - 1].mao = (int8_t)(j + 1);
 }
 
 static bool mouse_em(int x, int y, int w, int h)

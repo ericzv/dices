@@ -273,8 +273,10 @@ static void hist_resumo(void)
 {
     const perfil_t *p = &perfis[hist_de];
     char s[64];
-    int x = 34, w = 262, y = HIST_Y0 + 8, dy = 25;
+    int x = 34, w = 262, y = HIST_Y0 + 6, dy = 23;
     ui_painel(x - 12, HIST_Y0, w + 24, HIST_H);
+    tempo_txt(p->segundos, s, sizeof s);         // em qualquer modo, so com alguem jogando (perfis.inc)
+    hist_linha(x, y, w, "Tempo de jogo", s, C_MARFIM); y += dy;
     snprintf(s, sizeof s, "%d", p->runs);
     hist_linha(x, y, w, "Runs no Desafiante", s, C_MARFIM); y += dy;
     int barao = 0;
@@ -320,7 +322,7 @@ static void hist_resumo(void)
                      dt % 100, dt / 100 % 100, dt / 10000, hist.camp_moedas);
     else snprintf(s, sizeof s, "%s  ·  %d moedas", nome_dif(hist.camp_dif), hist.camp_moedas);
     amul_t am = (amul_t)hist.camp_amul | (amul_t)hist.camp_amul_x << 32;
-    foto_da_run(px, HIST_Y0 + 24, pw, HIST_H - 24, NULL, hist.camp_col, hist.camp_n, am, s, 9);   // o leque le so os primeiros
+    foto_da_run(px, HIST_Y0 + 24, pw, HIST_H - 24, NULL, hist.camp_col, hist.camp_n, am, s, 9, hist.camp_dif >= N_NIVEIS);   // o leque le so os primeiros
 }
 
 // Pagina dos dados: duas colunas, do mais usado ao menos; cada linha com o

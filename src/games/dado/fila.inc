@@ -10,7 +10,7 @@ static int ad_fila(int j, int k);
 // As etiquetas do dado. f->tag e a ultima que ele ganhou; a mesa mostra cada
 // tipo no seu lugar (mesa.inc, marcas_dado), entao a ultima de cada tipo fica
 // guardada a parte: a que diz o numero (tag_num: "=5", "4+5", "12-5", "3>4",
-// "5/9") e a dos pontos a mais do proprio dado (tag_mais: "+6", "-1", "$+4").
+// "5/9") e a dos pontos a mais do proprio dado (tag_mais: "+6", "-1", "+4").
 // O multiplicador ("x2") e os pontos que so vem no fim (poe_tag_fim: o +2 do
 // Copiador, o +6 do Ferreiro) a mesa tira da previa e do desfecho.
 enum { MARCA_VALOR, MARCA_SOMA, MARCA_MULT };
@@ -45,11 +45,38 @@ static void tira_tag(fila_t *f, int k) { f->tag[k][0] = f->tag_num[k][0] = f->ta
 // do Corretivo ou do Transparente ficam de fora (o dado depois compara com o
 // de antes deles).
 static bool sequencia_nao_ve(int j, int k) { return ad_fila(j, k) == AD_TRANSPARENTE; }   // como a Ponte: nem cai, nem derruba
+// O Oculto ainda escondido, a Ficha Coringa com o curinga para cima e o
+// Carrossel girando cortam a sequencia: o dado depois deles nao compara com
+// ninguem (como depois do Vazio) ate o fim, quando eles param e a sequencia
+// e refeita - e o seguinte passa a comparar com eles. Assim o dado de antes
+// deles nao cai por causa do de depois para voltar no fim (os mais adiante
+// ainda podem mudar quando a sequencia e refeita).
+static bool corta_sequencia(int j, const uint8_t *est, int k)
+{
+    return est[k] == V_ESPERA && (F[j].escondido[k] || F[j].curinga[k] || F[j].gira[k]);
+}
+// O que corta a sequencia logo antes do dado 'antes' (sem nenhum valido que
+// a regra enxergue no meio: a Ponte, o Corretivo e o Transparente ela pula),
+// ou -1.
+static int ve_na_regra(int j, const uint8_t *est, int k)
+{
+    return est[k] == V_VALIDO && TIPO[tipo_de(j, k)].efeito != EF_PONTE && ad_fila(j, k) != AD_CORRETIVO
+        && !sequencia_nao_ve(j, k);
+}
+static int corte_antes(int j, const uint8_t *est, int antes)
+{
+    for (int k = antes - 1; k >= 0; k--) {
+        if (corta_sequencia(j, est, k)) return k;
+        if (ve_na_regra(j, est, k)) return -1;
+    }
+    return -1;
+}
 static int ultimo_da_regra(int j, const uint8_t *est, int antes)
 {
-    for (int k = antes - 1; k >= 0; k--)
-        if (est[k] == V_VALIDO && TIPO[tipo_de(j, k)].efeito != EF_PONTE && ad_fila(j, k) != AD_CORRETIVO
-            && !sequencia_nao_ve(j, k)) return k;
+    for (int k = antes - 1; k >= 0; k--) {
+        if (corta_sequencia(j, est, k)) return -1;
+        if (ve_na_regra(j, est, k)) return k;
+    }
     return -1;
 }
 
@@ -63,8 +90,8 @@ static bool carbono_age(int j, int k)
 }
 
 // Soma dos validos. O Tudo ou Nada valido com 2 dobra tudo no fim.
-// O que o dado vale no placar. So o Trevo difere do que saiu: 4 vira 8, o
-// resto vira 0. A queda da fila sempre compara o que saiu (F.valor).
+// O que o dado vale no placar. So o Trevo difere do que saiu: 4 vira 12
+// (TREVO_SORTE), o resto vira 0. A queda da fila sempre compara o que saiu (F.valor).
 static const peca_t *peca_fila(int j, int k);
 static int tipo_de(int j, int k);
 static int valor_pontos(int j, int k)
@@ -116,8 +143,27 @@ static int ad_oposto_fila(int j, int k)
     int b = ad_no_lado(p, ad_oposto(p->tipo, F[j].lado[k]));
     return b == AD_DUPLA || b == AD_PATINHO || ad_do_pouso(b) ? AD_NADA : b;
 }
-// O adesivo a age no dado k de j: o do lado de cima, ou o de baixo pela Dupla Face.
-static bool ad_fila_tem(int j, int k, int a) { return a && (ad_fila(j, k) == a || ad_oposto_fila(j, k) == a); }
+// A Moldura no lado de cima do dado k de j: o adesivo do lado vizinho q (0: o
+// de numero de baixo, 1: o de cima) tambem age. Devolve qual (0: nenhum - ou um
+// que ela nao faz agir: os que mexem no lance, fora o Remendo, que soma no
+// numero dela; o Patinho Feio, a Dupla Face, o Holografico, a Purpurina, o
+// Carimbo e outra Moldura).
+static int ad_moldura_fila(int j, int k, int q)
+{
+    const peca_t *p = peca_fila(j, k);
+    if (!p || ad_no_lado(p, F[j].lado[k]) != AD_MOLDURA) return AD_NADA;
+    int l = F[j].lado[k] + (q ? 1 : -1);
+    if (l < ad_lado_min(p->tipo) || l > ad_lado_max(p->tipo)) return AD_NADA;
+    int b = ad_no_lado(p, l);
+    return b == AD_MOLDURA || b == AD_DUPLA || b == AD_PATINHO || b == AD_HOLOGRAFICO || b == AD_PURPURINA
+        || b == AD_CARIMBO || (ad_do_pouso(b) && b != AD_REMENDO) ? AD_NADA : b;
+}
+// O adesivo a age no dado k de j: o do lado de cima, o de baixo pela Dupla
+// Face, ou um vizinho pela Moldura.
+static bool ad_fila_tem(int j, int k, int a)
+{
+    return a && (ad_fila(j, k) == a || ad_oposto_fila(j, k) == a || ad_moldura_fila(j, k, 0) == a || ad_moldura_fila(j, k, 1) == a);
+}
 // A Casca de Banana: quantas o jogador r tem na mesa (a de baixo da Dupla Face
 // conta; carimbada, duas), no maximo quatro. A primeira faz o 4o dado do
 // oponente escorregar; a segunda, o 3o tambem; a terceira, o 2o; a quarta, o 1o.
@@ -151,11 +197,12 @@ static int casca_dado(int r, int n)
     return -1;
 }
 // O Impermeavel: o dado k de j esta com a capa? Tirou o lado dele nesta
-// rodada, ou numa de antes desta partida. Nao quebra, nao queima, nao e comido.
+// rodada (ou ele agiu pela Dupla Face ou pela Moldura), ou numa de antes desta
+// partida. Nao quebra, nao queima, nao e comido.
 static bool impermeavel(int j, int k)
 {
     const peca_t *p = peca_fila(j, k);
-    return p && (p->capa || ad_no_lado(p, F[j].lado[k]) == AD_IMPERMEAVEL);
+    return p && (p->capa || ad_fila_tem(j, k, AD_IMPERMEAVEL));
 }
 // O Vidro que tirou 1 se estilhaca (com a capa, nao).
 static bool vidro_quebra(int j, int k) { return F[j].tipo[k] == D_VIDRO && F[j].cru[k] == 1 && !impermeavel(j, k); }
@@ -375,7 +422,7 @@ static void aplica_regra(int j, int k)
     // Preso pela Ancora: o dado logo depois dela, com ela valendo.
     f->ancora[k] = k > 0 && tipo_de(j, k - 1) == D_ANCORA && f->est[k - 1] == V_VALIDO;
     // O Oculto lancado: ninguem ve o numero; fica fora da sequencia (nao cai,
-    // nao derruba, o seguinte compara com o de antes dele) ate o fim.
+    // nao derruba, o seguinte nao compara com ninguem: ultimo_da_regra) ate o fim.
     if (f->escondido[k]) {
         f->est[k] = V_ESPERA;
         snprintf(veredito, sizeof veredito, "Oculto: o número só aparece no fim");
@@ -627,10 +674,10 @@ static void aplica_regra(int j, int k)
         // Ferreiro com 4 valendo logo antes: +4 no fim, se os dois ficarem.
         if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_FERREIRO && f->valor[l] >= FERREIRO_ARMA)
             poe_tag_fim(f, k, "+%d", FERREIRO_FORJA);
-        if ((ef == EF_COBRADOR && fichas_ini[outro(j)] > fichas_ini[j])     // atras: o Cobrador cobra
-            || (ef == EF_FICHAS && fichas_ini[j] > fichas_ini[outro(j)])) {   // na frente: o Fichas rende
+        if ((ef == EF_COBRADOR && fichas_ini[outro(j)] > fichas_ini[j])     // atras: a Pobreza rende
+            || (ef == EF_FICHAS && fichas_ini[j] > fichas_ini[outro(j)])) {   // na frente: a Riqueza rende
             f->bonus[k] = 4;
-            poe_tag(f, k, "$+4");
+            poe_tag(f, k, "+4");
         }
         if (ef == EF_ACUMULADOR && f->fixo[k]) {
             f->bonus[k] = (int8_t)(f->fixo[k] < ACUM_MAX ? f->fixo[k] : ACUM_MAX);
@@ -720,9 +767,9 @@ static void aplica_regra(int j, int k)
             if (v >= FERREIRO_ARMA) snprintf(veredito, sizeof veredito, "Ferreiro tirou %d: forja +%d no próximo", v, FERREIRO_FORJA);
             else        snprintf(veredito, sizeof veredito, "Ferreiro tirou %d: pontua, sem forjar", v);
         } else if (ef == EF_COBRADOR && f->bonus[k]) {
-            snprintf(veredito, sizeof veredito, "Cobrador cobra: pontua %d (+4)", vale);
+            snprintf(veredito, sizeof veredito, "Pobreza: pontua %d (+4)", vale);
         } else if (ef == EF_FICHAS && f->bonus[k]) {
-            snprintf(veredito, sizeof veredito, "Fichas rende: pontua %d (+4)", vale);
+            snprintf(veredito, sizeof veredito, "Riqueza: pontua %d (+4)", vale);
         } else if (ef == EF_ACUMULADOR && f->bonus[k]) {
             snprintf(veredito, sizeof veredito, "%s pontua %d (+%d guardado)", TIPO[t].nome, vale, f->bonus[k]);
         } else if (ef == EF_AUTOFAGIA && f->bonus[k]) {
@@ -785,6 +832,13 @@ static void aplica_regra(int j, int k)
             if (f->dobra[k])       snprintf(veredito, sizeof veredito, "pontua %d, x2 no fim", vale);
             else if (f->bonus[k] && ef == EF_PAR) snprintf(veredito, sizeof veredito, "pontua %d (Par)", vale);
             else if (f->bonus[k])  snprintf(veredito, sizeof veredito, "pontua %d (%+d)", vale, f->bonus[k]);
+            else if (l < 0 && k && ef != EF_PONTE && !sequencia_nao_ve(j, k) && corte_antes(j, f->est, k) >= 0) {
+                // depois do Oculto (da Ficha, do Carrossel): o que ele mostrar no fim pode mudar este
+                int c = tipo_de(j, corte_antes(j, f->est, k));
+                const char *quem = c == D_FICHA_CORINGA ? "a Ficha Coringa" : c == D_CARROSSEL ? "o Carrossel" : "o Oculto";
+                snprintf(veredito, sizeof veredito, ef == EF_SANGUESSUGA ? "pontua %d: no fim, tenta sugar %s" : "pontua %d: %s pode mudar isso no fim",
+                         vale, quem);
+            }
             else if (l < 0 && k)   snprintf(veredito, sizeof veredito, "pontua %d: começa sequência nova", vale);
             else                   snprintf(veredito, sizeof veredito, "pontua %d", vale);
             ver_comum = true;
@@ -793,10 +847,12 @@ static void aplica_regra(int j, int k)
     }
     // Sanguessuga: ao pousar, anula o seu dado de antes que ainda vale (o
     // ultimo valendo antes dela, qualquer que seja). Ela nunca cai: menor ou
-    // maior, so suga; e a sequencia segue a partir dela.
+    // maior, so suga; e a sequencia segue a partir dela. Logo depois de um
+    // Oculto escondido (Ficha Coringa, Carrossel) nao suga nada ate o fim:
+    // ai a sequencia e refeita e ela suga o que ele mostrar.
     if (ef == EF_SANGUESSUGA && f->est[k] == V_VALIDO) {
         int a = -1;
-        for (int i = k - 1; i >= 0 && a < 0; i--) if (f->est[i] == V_VALIDO) a = i;
+        for (int i = k - 1; i >= 0 && a < 0 && !corta_sequencia(j, f->est, i); i--) if (f->est[i] == V_VALIDO) a = i;
         if (a >= 0 && !firme(j, a)) {
             f->est[a] = V_ANULADO;
             anulou_a = a;
@@ -856,6 +912,7 @@ static bool tem_escondido(int j)
     for (int k = 0; k < F[j].lancados && k < N_FILA; k++) if (F[j].escondido[k]) return true;
     return false;
 }
+
 
 // Um dado acabou de cair na posicao k. O Ventania, antes da regra dele, rola
 // de novo o primeiro dado da sequencia e refaz a sequencia do comeco com o

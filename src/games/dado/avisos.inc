@@ -3,12 +3,17 @@
 // os de sair da partida, conexao e velocidade
 // ===========================================================================
 // A entrada subiu: uma faixa vermelha e dourada no alto da mesa, com fichas
-// pulando dos lados, por uns dois segundos e meio.
+// pulando dos lados, por uns dois segundos e meio. A ultima rodada e as
+// rodadas extras se anunciam na mesma faixa (com estrelas no lugar das
+// fichas); se a entrada subiu junto, ela vai na mesma linha.
+static void estrela4(int x, int y, int b, uint16_t miolo, uint16_t braco, uint16_t ponta);   // desenho_dado.inc
 static void desenha_aviso_entrada(void)
 {
-    if (t_aviso_entrada <= 0) return;
-    float e = ENTRADA_AVISO_T - t_aviso_entrada;
-    float abre = e < 0.18f ? e / 0.18f : (t_aviso_entrada < 0.25f ? t_aviso_entrada / 0.25f : 1);
+    bool rod = t_aviso_rodada > 0;
+    float resta = rod ? t_aviso_rodada : t_aviso_entrada, dur = rod ? RODADA_AVISO_T : ENTRADA_AVISO_T;
+    if (resta <= 0) return;
+    float e = dur - resta;
+    float abre = e < 0.18f ? e / 0.18f : (resta < 0.25f ? resta / 0.25f : 1);
     int h = (int)(46 * abre), y = MESA_Y0 + 34 - h / 2;
     if (h < 4) return;
     gfx_rect(MESA_X0, y + 3, MESA_X1 - MESA_X0, h, C_SOMBRA);
@@ -17,14 +22,23 @@ static void desenha_aviso_entrada(void)
     gfx_rect(MESA_X0, y + h - 2, MESA_X1 - MESA_X0, 2, C_OURO);
     if (abre < 1) return;
     char t[40];
-    snprintf(t, sizeof t, "ENTRADA: %d FICHAS", ante_da(rodada));
+    if (!rod) snprintf(t, sizeof t, "ENTRADA: %d FICHAS", ante_da(rodada));
+    else if (rodada_e_extra(rodada) && t_aviso_entrada > 0) snprintf(t, sizeof t, "RODADA EXTRA  ·  ENTRADA %d", ante_da(rodada));
+    else if (rodada_e_extra(rodada)) snprintf(t, sizeof t, "RODADA EXTRA");
+    else if (t_aviso_entrada > 0) snprintf(t, sizeof t, "ÚLTIMA RODADA  ·  ENTRADA %d", ante_da(rodada));
+    else snprintf(t, sizeof t, "ÚLTIMA RODADA");
     bool pisca = (int)(e / 0.25f) % 2 == 0 && e < 1.0f;      // pisca no comeco
     txt_sombra_c(GFX_W / 2, y + 7, t, pisca ? C_AMARELO : C_OURO, 2);
     int w = gfx_largura(t, 2) / 2;
-    for (int lado = -1; lado <= 1; lado += 2)                // pilhas de fichas pulando
+    for (int lado = -1; lado <= 1; lado += 2)
         for (int i = 0; i < 3; i++) {
             int x = GFX_W / 2 + lado * (w + 26 + i * 18);
-            int pulo = (int)(fabsf(sinf(e * 7 + i * 1.1f)) * 5);
+            if (rod) {                                       // estrelas piscando, uma depois da outra
+                int b = 4 + ((int)(e * 6) % 3 == i);
+                estrela4(x, y + h / 2, b, C_BRANCO, C_OURO, C_LATAO);
+                continue;
+            }
+            int pulo = (int)(fabsf(sinf(e * 7 + i * 1.1f)) * 5);  // pilhas de fichas pulando
             ficha(x, y + h / 2 - pulo, i % 2 ? C_VINHO : C_LATAO);
         }
 }
@@ -63,35 +77,50 @@ static void desenha_maquina_monta(void)
 
 static void desenha_avisos(void)
 {
-    const char *msg = NULL;
+    // O aviso (msg) e, depois dele, as teclas (tec), desenhadas como as do
+    // rodape: com o controle, viram os botoes dele. As teclas que o controle
+    // nao tem (T, L) dao lugar ao painel de opcoes, que troca as mesmas coisas.
+    const char *msg = NULL, *tec = NULL;
     uint16_t c = C_OURO;
-    static char caiu[200];
+    bool ctl = dica_estilo() != CONTROLE_NENHUM;
     if (conexao_caiu()) {                           // online: o motivo que a rede deu (saiu, sumiu, mesas diferentes)
         const char *e = rede_erro();
-        snprintf(caiu, sizeof caiu, "%s  ESC volta ao menu.", e[0] ? e : "A conexão com o oponente caiu.");
-        msg = caiu;
+        msg = e[0] ? e : "A conexão com o oponente caiu.";
+        tec = "ESC volta ao menu";
         c = C_VINHO_CLR;
     }
-    else if (t_sair >= 0 && des_abandono()) { msg = "ESC (ou o <) de novo: sair conta como derrota, e a run acaba."; c = C_VINHO_CLR; }
-    else if (t_sair >= 0) msg = "Aperte ESC (ou toque no <) de novo para sair da partida.";
+    else if (t_sair >= 0 && des_abandono()) {
+        tec = ctl ? "ESC de novo: sair conta como derrota, e a run acaba." : "ESC ou < de novo: sair conta como derrota, e a run acaba.";
+        c = C_VINHO_CLR;
+    }
+    else if (t_sair >= 0) tec = ctl ? "ESC de novo: sai da partida" : "ESC ou < de novo: sai da partida";
     else if (t_aviso_universo > 0) msg = "O Universo só vai sozinho";
     else if (t_aviso_grudado > 0) msg = "Grudado pelo Chiclete: ele abre a sequência";
     else if (t_aviso_vel > 0) {
-        static const char *const VEL_AVISO[VEL_N] = { "Velocidade: normal  (V troca)", "Velocidade: média  (V troca)",
-                                                      "Velocidade: rápida  (V troca)" };
+        static const char *const VEL_AVISO[VEL_N] = { "Velocidade: normal", "Velocidade: média", "Velocidade: rápida" };
         msg = VEL_AVISO[velocidade];
+        tec = "V troca";
     }
-    else if (t_aviso_tremor > 0) msg = tremor_off ? "Tremor da tela: desligado  (T troca)" : "Tremor da tela: ligado  (T troca)";
-    else if (t_aviso_letra > 0) msg = gfx_letra_e_maior() ? "Letra: maior  (L troca)" : "Letra: normal  (L troca)";
+    else if (t_aviso_tremor > 0) { msg = tremor_off ? "Tremor da tela: desligado" : "Tremor da tela: ligado"; tec = ctl ? "M opções" : "T troca"; }
+    else if (t_aviso_letra > 0) { msg = gfx_letra_e_maior() ? "Letra: maior" : "Letra: normal"; tec = ctl ? "M opções" : "L troca"; }
     else if (t_aviso_adesivo > 0) {
         static char m[48];
-        snprintf(m, sizeof m, "Adesivos: %s  (J troca)", ADE_NOME[ad_estilo]);
+        snprintf(m, sizeof m, "Adesivos: %s", ADE_NOME[ad_estilo]);
         msg = m;
+        if (!ctl) tec = "J troca";
     }
-    if (!msg) return;
-    int w = gfx_largura(msg, 1) + 40;
+    if (!msg && !tec) return;
+    if (!tec) {                                     // so o aviso
+        int w = gfx_largura(msg, 1) + 40;
+        ui_painel(GFX_W / 2 - w / 2, MESA_Y0 + 6, w, TXT_H + 12);
+        txt_c(GFX_W / 2, MESA_Y0 + 12, msg, c, false);
+        return;
+    }
+    int wm = msg ? gfx_largura(msg, fonte_de(false)) : 0, wt = linha_teclas(0, 0, tec, c, false), vao = msg ? 14 : 0;
+    int w = wm + vao + wt + 40, x = GFX_W / 2 - (wm + vao + wt) / 2;
     ui_painel(GFX_W / 2 - w / 2, MESA_Y0 + 6, w, TXT_H + 12);
-    txt_c(GFX_W / 2, MESA_Y0 + 12, msg, c, false);
+    if (msg) txt(x, MESA_Y0 + 11, msg, c, false);
+    linha_teclas(x + wm + vao, MESA_Y0 + 14, tec, msg ? C_TEXTO_M : c, true);   // (a letra das teclas na linha do aviso)
 }
 
 // Um salvamento que nao abriu (perfis, run ou historico): por cima de tudo,

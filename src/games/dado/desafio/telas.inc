@@ -137,16 +137,39 @@ static void des_entra_perfil(int i)
 }
 
 static int avatar_retrato(void) { return perfil_atual >= 0 && perfis[perfil_atual].nome[0] ? RETRATO_AVATAR + perfil()->avatar : -1; }
+// Dois na mesma mesa: cada um joga com o rosto do perfil que escolheu
+// (desafio/dois.inc); o visitante, com a silhueta (-1).
+static int dois_perfil_de(int j)
+{
+    int p = j >= 0 && j < 2 ? dois_perfil[j] : -1;
+    return p >= 0 && p < N_PERFIS && perfis[p].nome[0] ? p : -1;
+}
+static int retrato_dois(int j)
+{
+    int p = dois_perfil_de(j);
+    return p < 0 ? -1 : RETRATO_AVATAR + perfis[p].avatar;
+}
 
-static void moldura_retrato(int x, int y, int esc, int av, float t, bool cur)
+// A moldura do perfil que joga na faixa j da mesa (retratos.inc): no
+// Desafiante, a sua (a de baixo); com dois na mesa, a do perfil de cada um.
+static int moldura_da_faixa(int j)
+{
+    if (modo == M_DOIS) return moldura_de(dois_perfil_de(j));
+    return modo == M_DESAFIO && j == 0 ? moldura_atual() : MOL_NENHUMA;
+}
+
+// mol: a moldura que o perfil escolheu (MOL_NENHUMA: a de latao, de sempre).
+static void moldura_retrato(int x, int y, int esc, int av, float t, bool cur, int mol)
 {
     uint16_t r[4];                               // a moldura de latao em rampa, como a dos retratos do mapa
     ui_rampa(C_LATAO, !cur, r);
     ui_contorno(x - 4, y - 4, RT_W * esc + 8, RT_H * esc + 8, C_BARRA);
-    ui_aro(x - 3, y - 3, RT_W * esc + 6, RT_H * esc + 6, 2, r, UI_VIVO);
+    if (!mol) ui_aro(x - 3, y - 3, RT_W * esc + 6, RT_H * esc + 6, 2, r, UI_VIVO);
     gfx_rect(x - 1, y - 1, RT_W * esc + 2, RT_H * esc + 2, C_BARRA);
     gfx_rect(x, y, RT_W * esc, RT_H * esc, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
-    retrato(x, y, esc, RETRATO_AVATAR + av, t, false, 0, RT_H);
+    if (av < 0) silhueta_visitante(x, y, esc);   // o visitante (desafio/dois.inc)
+    else retrato(x, y, esc, RETRATO_AVATAR + av, t, false, 0, RT_H);
+    if (mol) moldura_aro(mol, x - 3, y - 3, RT_W * esc + 6, RT_H * esc + 6, !cur);
 }
 
 static void faixa_titulo(const char *s)
@@ -163,7 +186,7 @@ static void desenha_perfis(void)
     faixa_titulo("Quem vai jogar?");
     for (int i = 0; i < N_PERFIS; i++) {
         const perfil_t *p = &perfis[i];
-        int w = 170, h = 190, x = GFX_W / 2 + (i - 1) * 186 - w / 2, y = 66;
+        int w = 170, h = 194, x = GFX_W / 2 + (i - 1) * 186 - w / 2, y = 64;
         bool cur = i == pf_cur;
         ui_cartao(x, y, w, h, cur, 0);
         zona_clique(x, y, w, h, &pf_cur, i, KEY_ENTER);
@@ -176,7 +199,7 @@ static void desenha_perfis(void)
             continue;
         }
         int esc = 3, rx = x + (w - RT_W * esc) / 2, ry = y + 14;
-        moldura_retrato(rx, ry, esc, p->avatar, t_fase + i * 2.1f, cur);
+        moldura_retrato(rx, ry, esc, p->avatar, t_fase + i * 2.1f, cur, moldura_de(i));
         txt_c(x + w / 2, ry + RT_H * esc + 8, p->nome, cur ? C_OURO : C_MARFIM, true);
         char s[48];
         int nv = p->nivel;
@@ -189,6 +212,10 @@ static void desenha_perfis(void)
             snprintf(s, sizeof s, "Runs vencidas: %d", ganhou);
             txt_c(x + w / 2, ry + RT_H * esc + 58, s, C_OURO, false);
         }
+        char tj[24];                             // o tempo de jogo, na ultima linha do card
+        tempo_txt(p->segundos, tj, sizeof tj);
+        snprintf(s, sizeof s, "%s de jogo", tj);
+        nome_no_cartao(x + w / 2, y + h - 22, s, C_TEXTO_M, w - 12);
     }
     if (pf_apagando && perfis[pf_cur].nome[0]) {
         char s[80];
@@ -219,7 +246,7 @@ static void desenha_cria_perfil(void)
     // fica um pouco menor para caber.
     bool tt = tt_ativo();
     int esc = tt ? 3 : 4, rx = GFX_W / 2 - RT_W * esc / 2, ry = tt ? 52 : 58;
-    moldura_retrato(rx, ry, esc, pf_avatar, t_fase, true);
+    moldura_retrato(rx, ry, esc, pf_avatar, t_fase, true, MOL_NENHUMA);
     if (tt && tt_lin < 0) ui_cantos(rx - 6, ry - 6, RT_W * esc + 12, RT_H * esc + 12, C_OURO);   // o foco no retrato
     // Setas para trocar o retrato.
     for (int lado = -1; lado <= 1; lado += 2) {

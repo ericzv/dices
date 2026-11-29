@@ -29,7 +29,7 @@ typedef struct {
     int n_mao;
     bool embaralhou;             // a bolsa esvaziou e tudo voltou nesta compra
     int perdidas;                // rodadas que ele perdeu nesta partida (Rancor)
-    bool perdeu_ultima;          // e se perdeu a ultima (Desforra, a Revanche do Rival)
+    bool perdeu_ultima;          // e se perdeu a ultima (Desforra, Azarao, a Revanche do Rival)
     uint8_t pavio[MAX_COL];      // a Dinamite: o que o pavio de cada dado guardou nesta partida
     uint8_t de_copia[MAX_COL];   // era copia de um Jingle Bell e mudou de forma (o Fragil, a Medusa): some no fim da partida, como ela
 } jogador_t;
@@ -74,7 +74,7 @@ typedef struct {
     uint16_t bonecas[N_FILA];        // a Matrioska: as bonecas que abriu (BONECAS_N, BONECA_V)
     char    tag[N_FILA][14];         // a ultima etiqueta do dado (fila.inc, poe_tag)
     char    tag_num[N_FILA][14];     // a ultima que diz o numero ("=5", "4+5")
-    char    tag_mais[N_FILA][14];    // a ultima dos pontos a mais dele ("+6", "$+4")
+    char    tag_mais[N_FILA][14];    // a ultima dos pontos a mais dele ("+6", "+4")
     int     pontos;
     int     total;
 } fila_t;
@@ -185,7 +185,8 @@ typedef struct {
     uint8_t bolsa_i;                 // EV_ADESIVO do Infectado e do Barro: o dado da bolsa que pegou (0xFF: nenhum)
     uint32_t bolsa_lados;            // e os lados dele (bit l: o lado l)
     bool    bolsa_capa;              // o Barro: o dado sorteado estava com a bolha do Impermeavel (nao sujou)
-    char txt[64];
+    char txt[96];                    // o aviso: cabe o prefixo da copia ("Tela em Branco » Holográfico,
+                                     // como ...") com o "(fica xN)" no fim
 } evento_t;
 // O pior caso medido (fila de 6, Telas com Moldura, Holograficos, Selo e a
 // Saideira dos dois) da 76 eventos; 192 deixa folga. Se encher, o evento se
@@ -200,7 +201,8 @@ enum { F_ORDEM, F_APOSTA, F_ROLANDO, F_ARRUMA, F_RESULTADO, F_PREMIO, F_FIM,
        F_MAPA, F_RLOJA, F_RBOLSA, F_RFIM, F_RAMULETO,       // Modo Desafiante
        F_PERFIS, F_PCRIA, F_RDIFIC, F_CREDITOS, F_HIST, F_ESTILO, F_NOVIDADES,
        F_RBOLSAS,                                            // a escolha da bolsa, no comeco da run
-       F_RAVISO };                                           // vencido o Barao, do Nivel 5: ainda falta um
+       F_RAVISO,                                             // vencido o Barao, do Nivel 5: ainda falta um
+       F_DOIS };                                             // 2 jogadores: cada um escolhe o seu perfil (desafio/dois.inc)
 
 static jogador_t J[2];
 static fila_t F[2];
@@ -218,13 +220,29 @@ static devolvido_t devolvidos[N_FILA];
 static int   n_devolvidos;
 static float t_devolve = -1;
 static int   log_base[2];                 // pontos de cada um quando os efeitos do fim comecam
-static float t_relogio;                  // corre sempre: brilhos que nao recomecam a cada fase
+// O relogio que corre sempre (os brilhos que nao recomecam a cada fase). Quem
+// o le deixa a marca em dc_tempo_lido: e assim que o cache dos dados pousados
+// (desenho_dado.inc) descobre sozinho que um dado se mexe parado - o
+// holografico, as luzes piscando, o ceu girando - e nao o guarda.
+static float t_relogio_real;
+static bool  dc_tempo_lido;
+static inline float *dc_tempo(void) { dc_tempo_lido = true; return &t_relogio_real; }
+#define t_relogio (*dc_tempo())
 // A hora da verdade (hora.inc): o ultimo dado da rodada, quando quem leva o
 // pote depende da face dele. hora: 0 nada, 1 decide a rodada, 2 a partida.
 #define HESITA_T 0.26f                   // o dado hesita na quina antes de deitar (tempo do lance)
 static int   hora;
 static float t_hora;                     // 0..1: o quanto a mesa ja escureceu em volta dele
 static float hora_x, hora_y;             // onde esta a luz
+// A vinheta do dado muito bom (hora.inc): o holofote no dado que pousou
+// valendo VINHETA_PONTOS ou mais, ou na face maxima de um dado grande.
+#define VINHETA_PONTOS 10
+#define VINHETA_ENTRA  0.12f             // a mesa escurece em volta dele
+#define VINHETA_SEGURA 0.85f             // fica assim ate aqui
+#define VINHETA_T      1.7f              // e a luz ja voltou (tempo do lance)
+static float t_vinheta = -1;             // tempo do lance desde o pouso (-1: parada)
+static float vinheta_x, vinheta_y;       // onde esta o dado
+static int   vinheta_j = -1, vinheta_k = -1;
 static int  dado_decisivo(int j, int k);
 static void hora_comeca(int grau);
 // O crescendo: a mesa reage a sequencias longas e a combos. A onda faz os
@@ -248,6 +266,7 @@ static float t_congela, congela_dur, golpe_px, golpe_dur;
 static int8_t congela_j = -1;
 static uint8_t congela_masc;             // dados de congela_j que clareiam; bit N_FILA: o placar
 static void golpe(int j, unsigned masc);
+static uint8_t festejou[2];               // os dados que ja comemoraram nesta rodada (golpe_evento): de novo, maior
 static bool ev_espera;                   // o golpe segurou o comeco do efeito seguinte
 static float t_respiro = -1;             // a pausa entre um efeito e o seguinte (>= 0: correndo)
 #define EV_RESPIRO 0.4f                  // segundos de verdade: o resultado de um efeito fica a vista
@@ -276,9 +295,12 @@ static char anuncio[64];
 static uint16_t anuncio_cor;
 static float t_anuncio, anuncio_dur;   // o anuncio da maquina: quanto falta, e quanto dura
 // O lance de aposta de cada um (passou, apostou 10, pagou 10, dobrou): uma
-// etiqueta curta junto do placar dele, que sobe e some (mesa.inc).
+// etiqueta presa na beira do placar dele (mesa.inc, desenha_lances). Fica
+// enquanto a aposta durar: o relogio dela para em LANCE_FICA ate a fase mudar.
 #define LANCE_T 1.6f
+#define LANCE_FICA 0.6f                  // o que sobra dela depois que a aposta acaba
 static char  lance_txt[2][24];
+static int   lance_op[2];                // o botao que ele apertou (OP_*): o desenho da etiqueta
 static float t_lance[2];
 // Na loja e no premio, o anuncio mostra tambem os dados que ela levou.
 static peca_t anuncio_peca[5];
@@ -286,7 +308,7 @@ static int n_anuncio_peca, anuncio_dono;
 static int  ver_tipo;
 static bool ver_comum;               // veredito do dia a dia (vale 5, caiu): so o numero fala
 static int  anulou_a, anulou_b;
-static int  fichas_ini[2];           // fichas de cada um quando a rodada comecou (Cobrador)
+static int  fichas_ini[2];           // fichas de cada um quando a rodada comecou (Riqueza, Pobreza)
 static int  resistiu;                // dado que segurou a queda (treme)
 static uint8_t anulou_masc;          // dados que o Egoista acabou de anular
 static uint32_t semente;
@@ -312,6 +334,7 @@ static uint8_t vis_fragil[2];            // o Fragil anulado ja rachou (quebra n
 static uint8_t vis_tsunami[2][N_FILA];          // a Onda que ja virou Tsunami
 static uint8_t jingle_copias[2];                // Jingle Bells lancados que ja puseram a copia na bolsa (fim da rodada)
 static uint8_t vis_espelho[2][N_FILA];
+static uint8_t vis_incerto[2];                // os anulados com "?" (anulados_incertos), ate o Oculto deles mostrar
 static uint8_t vis_oculto[2][N_FILA];        // Oculto que ja apareceu na conta, mas ainda com "?" na mesa
 static uint8_t vis_curinga[2][N_FILA];       // Ficha Coringa que ja virou na conta, mas ainda com "?" na mesa
 static uint8_t vis_carrossel[2][N_FILA];     // Carrossel que ja parou na conta, mas ainda girando na mesa
@@ -419,6 +442,18 @@ static char  fala_txt[64];
 static float t_fala;                     // > 0: o balao do oponente esta na mesa
 static float fala_dur, fala_dita;        // quanto a fala dura, e ha quanto tempo comecou (sai letra por letra)
 static void fala_comeca(float dur) { t_fala = fala_dur = dur; fala_dita = 0; }
+// Quanto uma fala fica na mesa: pelo tamanho dela (em letras, nao em bytes) -
+// FALA_BASE mais FALA_LETRA por letra, ate FALA_TETO.
+#define FALA_BASE  1.8f
+#define FALA_LETRA 0.06f
+#define FALA_TETO  5.0f
+static float fala_tempo(const char *s)
+{
+    int n = 0;
+    for (; *s; s++) n += (*s & 0xC0) != 0x80;
+    float t = FALA_BASE + FALA_LETRA * n;
+    return t > FALA_TETO ? FALA_TETO : t;
+}
 // Reacoes do oponente (falas.inc): o rosto muda por um instante quando algo
 // acontece na mesa e, as vezes, sai uma palavra num balao curto.
 enum { RM_PASSOU, RM_ELE_PASSOU, RM_CAI_DELE, RM_CAI_SEU, RM_COMBO, RM_ATACOU, RM_HORA,
@@ -529,6 +564,17 @@ static int chefe_idx(int p)
 #define CORINGA_SOME  7
 static int   perso_virado = -1;          // o chefe que ja virou nesta partida
 static float t_virada;                   // > 0: o anuncio da virada na tela
+#define VIRADA_DUR 3.4f                  // o anuncio: a faixa entra, o chefe espera, vira e a regra fica a vista
+#define VIRADA_TV  1.3f                  // o instante em que ele vira, dentro do anuncio
+// O chefe ja mostra a cara virada? (durante o anuncio, so depois do instante da virada)
+static bool virada_a_vista(void) { return !(t_virada > 0 && VIRADA_DUR - t_virada < VIRADA_TV); }
+// A entrada na mesa (desafio/colecao.inc): o retrato do oponente voa do mapa
+// para o canto de cima; o chefe tem antes a apresentacao dele (o retrato
+// grande, o nome, o trunfo e a fala de abertura). Qualquer tecla pula.
+#define ENTRADA_CHEFE 1.5f               // a apresentacao inteira do chefe, com o voo no fim
+#define ENTRADA_VOO   0.4f               // o voo do retrato para o canto (os outros so tem isso)
+static float t_entrada, entrada_dur;     // > 0: correndo (a mesa espera)
+static int   entrada_x, entrada_y, entrada_esc;   // de onde o retrato sai, no mapa
 // A vinheta do Dado Misterioso: > 0 enquanto corre (primeiro a pedra se parte
 // na mesa; depois de MIST_ESPERA, a luz e o dado, com a mesa parada).
 #define MIST_ESPERA 1.0f
@@ -557,7 +603,7 @@ static void am_acende(int a) { am_brilho[a] = 1.2f; }
 // os dados de saida e uma regra que melhora uma coisa e piora outra. Sempre
 // no fim da lista: o numero de cada uma vai no salvamento.
 enum { B_PANO, B_COPO, B_LATA, B_PORCO, B_SEMENTES, B_LAPIS, B_BAU, B_FOSFORO,
-       B_CARTEIRA, B_FERRAMENTAS, B_PAPELAO, B_FEIRA, B_MALETA, B_PRESENTE, B_N };
+       B_CARTEIRA, B_FERRAMENTAS, B_PAPELAO, B_FEIRA, B_MALETA, B_PRESENTE, B_LIXO, B_N };
 #define B_MAX 32                         // o lugar das bolsas no perfil: as novas cabem sem mudar o salvamento
 typedef char bolsas_cabem[B_N <= B_MAX ? 1 : -1];
 #define BOLSAS_TODAS ((uint32_t)((1ull << B_N) - 1))   // os bits de todas as bolsas
@@ -612,21 +658,32 @@ static int ante_da(int r)
 #endif
 }
 static float t_aviso_entrada;            // > 0: o aviso de que a entrada subiu
+static float t_aviso_rodada;             // > 0: o aviso da ultima rodada (ou da rodada extra), na faixa do da entrada
 static float t_sua_vez;                  // > 0: a plaquinha SUA VEZ no painel da sequencia
+static unsigned partida_num;            // conta as partidas desta sessao (o desenho que guarda estado zera quando muda)
+static float t_fim_partida;              // ha quanto tempo a partida acabou (o t_fase nao recomeca no F_FIM): a cena do fim
 static int   humor[2] = { -1, -1 };      // o rosto que dura a rodada (EX_*; -1: o de sempre), seu e do oponente
 static float t_humor_pisca[2];           // > 0: piscando, que o humor acabou de mudar
 static float t_detalhe;                  // desde que o cartao do detalhe (I) abriu
 static float t_trans = -1;               // >= 0: a transicao entre telas varrendo (quadro.inc)
 #define SUA_VEZ_T 2.0f
 #define ENTRADA_AVISO_T 2.6f
+#define RODADA_AVISO_T ENTRADA_AVISO_T
+// A rodada r e a ultima da partida (pela conta das rodadas)? E uma extra do
+// Desafiante (empatou no fim)?
+static int  rodadas_da_partida(void) { return modo == M_DESAFIO ? DES_RODADAS : MAX_RODADAS; }
+static bool rodada_e_ultima(int r) { return r == rodadas_da_partida(); }
+static bool rodada_e_extra(int r) { return r > rodadas_da_partida(); }
 static void des_resultado(void);
 static void des_contadores_passo(float dt, float dt_real);
 static void bolsas_passo(float dt);      // as bolsas do comeco da run (desafio/bolsas.inc)
 static void fosforo_ve(void);            // Caixa de Fosforos: a mao que o oponente comprou
 static int  des_foco(void);
 static bool dado_liberado(int t);
+static bool do_andar(int t);            // o que o oponente pode trazer (desafio/mapa.inc)
 static void des_resumo(char *s, int n);
 static void des_esc(void);
+static void dois_abre(void);             // desafio/dois.inc: 2 jogadores, a escolha dos perfis
 static int  remoto;                  // bit j: jogador j joga do outro computador
 static uint32_t semente_online;
 #define FILA_REDE 256
@@ -666,6 +723,6 @@ static float t_slot = -1, slot_t0, slot_dt;
 // fica na tela onde apareceu primeiro (tela -1: ainda nao viu nenhuma) e cai
 // por baixo dos paineis; os cacos de vidro voam por cima de tudo.
 typedef struct { float x, y, vx, vy, giro, vg; uint16_t cor, verso; uint8_t w, h, caco; int8_t tela; } confete_t;
-#define MAX_CONFETE 140
+#define MAX_CONFETE 240                  // (a chuva da run campea usa todos)
 static confete_t confete[MAX_CONFETE];
 static int n_confete;

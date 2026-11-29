@@ -42,7 +42,7 @@ static uint32_t hash_partida(void)
     MIX(semente); MIX(partidas); MIX(rodada); MIX(vez); MIX(primeiro); MIX(pote);
     for (int j = 0; j < 2; j++) {
         const jogador_t *p = &J[j];
-        MIX(p->fichas); MIX(p->n_col); MIX(p->perdidas); MIX(p->n_mao);
+        MIX(p->fichas); MIX(p->n_col); MIX(p->perdidas); MIX(p->n_mao); MIX(p->perdeu_ultima);
         for (int i = 0; i < p->n_col && i < MAX_COL; i++) {
             const peca_t *c = &p->col[i];
             MIX(c->tipo); MIX(c->fixo);
@@ -159,7 +159,7 @@ static void trata_esc(void)
     case F_MAPA: case F_RLOJA: case F_RBOLSA: case F_RFIM: case F_CREDITOS: case F_NOVIDADES: case F_RAVISO:
         volta_ao_menu();                     // a run fica guardada
         return;
-    case F_PERFIS: case F_PCRIA: case F_RDIFIC: case F_HIST: case F_ESTILO: case F_RBOLSAS:
+    case F_PERFIS: case F_PCRIA: case F_RDIFIC: case F_HIST: case F_ESTILO: case F_RBOLSAS: case F_DOIS:
         des_esc();
         return;
     case F_ONLINE:

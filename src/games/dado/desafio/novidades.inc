@@ -6,7 +6,10 @@
 // vitoria contra o Crupie e a Dona) e no fim da run vencida (a dificuldade
 // nova e o pedaco de quem fecha a run). Os cards esperam de costas na fileira de baixo; um de cada
 // vez sobe, vira no meio da mesa e volta de frente para o lugar, sozinho.
-// ENTER acelera, TAB mostra tudo; no fim, o resumo (com um card so, ele fica).
+// ENTER acelera, TAB mostra tudo. Depois do ultimo, os cards ficam na
+// fileira, de frente, esperando: o escolhido (o mouse por cima, as setas)
+// sobe grande para o meio, com o motivo; so com ENTER (ou o clique fora
+// deles) vem o resumo. Com um card so, ele fica de frente e nao ha resumo.
 #define NOV_MAX   (PEDACO_MAX + 2 + CQ_FILA)   // um pedaco, o dado do marco, a dificuldade e as conquistas
 #define NOV_ENTRA 0.35f                  // a fileira aparece antes do primeiro
 #define NOV_VOA   0.22f                  // de costas, da fileira ao meio
@@ -22,18 +25,26 @@ static int  nov_depois;                  // o que vem depois dos cards (NOVD_*, 
 static char nov_sub[64];
 static int  nov_tocou;                   // quantos cards ja viraram, com o som
 static bool nov_fim_tocou;
+static bool nov_no_resumo;               // o jogador ja pediu o resumo
+static float nov_t_resumo;               // quando (t_fase): a cascata dos cartoes conta dali
+static int  nov_sel;                     // o card escolhido na fileira, esperando
+static int  nov_sel_vis = -1;            // o que estava escolhido no passo anterior
+static float nov_sel_t;                  // quando (t_fase) ele foi escolhido: o pulinho conta dali
 
 static int nov_quantas(void) { return n_nov; }
 static void nov_poe(int k, int v) { if (n_nov < NOV_MAX) nov[n_nov++] = (novidade_t){ (uint8_t)k, (uint8_t)v, 0 }; }
 // As conquistas que esperavam (conquistas.inc): o card de cada item, com o feito.
 static void nov_poe_conquistas(void)
 {
-    static const uint8_t NV_DE[3] = { NV_DADO, NV_AMULETO, NV_ADESIVO };
+    static const uint8_t NV_DE[4] = { NV_DADO, NV_AMULETO, NV_ADESIVO, NV_BOLSA };
     for (int i = 0; i < n_cq_cards && n_nov < NOV_MAX; i++) {
         int c = cq_cards[i];
         nov[n_nov++] = (novidade_t){ NV_DE[CONQ[c].k], CONQ[c].item, (uint8_t)(c + 1) };
     }
     n_cq_cards = 0;
+    for (int m = 1; m < MOL_N && n_nov < NOV_MAX; m++)   // e as molduras de retrato ganhas (molduras.inc)
+        if (mol_cards >> m & 1) nov[n_nov++] = (novidade_t){ NV_MOLDURA, (uint8_t)m, 0 };
+    mol_cards = 0;
 }
 static int nov_conquistas(void)          // quantas conquistas na fileira
 {
@@ -44,7 +55,8 @@ static int nov_conquistas(void)          // quantas conquistas na fileira
 static void nov_sub_conquistas(void)
 {
     int n = nov_conquistas();
-    if (n == 1) snprintf(nov_sub, sizeof nov_sub, "Uma conquista: um item novo na Coleção");
+    if (n == 0) snprintf(nov_sub, sizeof nov_sub, "Uma moldura nova para o seu retrato");   // (so a moldura de um chefe)
+    else if (n == 1) snprintf(nov_sub, sizeof nov_sub, "Uma conquista: um item novo na Coleção");
     else snprintf(nov_sub, sizeof nov_sub, "%d conquistas: itens novos na Coleção", n);
 }
 
@@ -61,8 +73,13 @@ static float nov_ini(int i)
     return t;
 }
 static float nov_virou(int i) { return nov_ini(i) + NOV_VOA + NOV_VIRA; }   // o card i ja de frente
-// Acabou de mostrar: o resumo (com mais de um) ou o card unico de frente.
-static bool nov_pronto(void) { return n_nov > 1 ? t_fase >= nov_ini(n_nov) : t_fase >= nov_virou(0); }
+// Ja mostrou todos: os cards de volta na fileira (ou o card unico de frente).
+static bool nov_visto(void) { return n_nov > 1 ? t_fase >= nov_ini(n_nov) : t_fase >= nov_virou(0); }
+// Os cards esperando na fileira, antes do resumo (so com mais de um).
+static bool nov_parado(void) { return n_nov > 1 && nov_visto() && !nov_no_resumo; }
+// Pronto para seguir: no resumo (com mais de um) ou o card unico de frente.
+static bool nov_pronto(void) { return n_nov > 1 ? nov_no_resumo : nov_visto(); }
+static void nov_resumo_abre(void) { nov_no_resumo = true; nov_t_resumo = t_fase; }
 
 // O card da vez e a etapa dele: -1 a fileira entrando, 0 voando, 1 virando,
 // 2 no meio, 3 voltando, 4 todos ja vistos. q: quanto da etapa ja passou.
@@ -120,6 +137,9 @@ static void nov_abre(void)
 {
     nov_tocou = 0;
     nov_fim_tocou = false;
+    nov_no_resumo = false;
+    nov_sel = 0;
+    nov_sel_vis = -1;
     t_fase = 0;
     fase = F_NOVIDADES;
 }
@@ -127,7 +147,7 @@ static void nov_abre(void)
 // Um chefe vencido no meio da run: o pedaco dele (na primeira vez nesta
 // dificuldade) e, na primeira vitoria contra o Crupie e a Dona, o D20 e o
 // Lastro.
-static bool nov_tem_chefe(void) { return des_marco >= 0 || des_chefe_novo || n_cq_cards; }
+static bool nov_tem_chefe(void) { return des_marco >= 0 || des_chefe_novo || n_cq_cards || mol_cards; }
 static void nov_abre_chefe(void)
 {
     n_nov = 0;
@@ -176,16 +196,29 @@ static void nov_passo(void)
         else som_toca_tom(SOM_NOVIDADE, i < 9 ? i : 9);
     }
     if (n_nov > 1 && nov_pronto() && !nov_fim_tocou) { nov_fim_tocou = true; som_toca(SOM_PREMIO); }
+    if (nov_sel < 0 || nov_sel >= n_nov) nov_sel = 0;
+    if (nov_parado() && nov_sel != nov_sel_vis) {   // trocou o escolhido: o pulinho e o som (o do mouse por cima ja tocou)
+        if (nov_sel_vis >= 0 && t_relogio - passa_em > 0.05f) som_toca(SOM_PASSA);
+        nov_sel_vis = nov_sel;
+        nov_sel_t = t_fase;
+    }
 }
 
-static void nov_tudo(void)               // TAB: direto ao resumo (um card so: ele de frente)
+// TAB: todos de uma vez, ate os cards esperando na fileira (um card so: ele de frente).
+static void nov_tudo(void)
 {
-    if (n_nov > 1) { nov_tocou = n_nov; t_fase = nov_ini(n_nov) + 0.001f; }
+    if (n_nov > 1) { if (!nov_visto()) { nov_tocou = n_nov; t_fase = nov_ini(n_nov) + 0.001f; } }
     else if (t_fase < nov_virou(0)) t_fase = nov_virou(0) + 0.001f;
 }
 
 static bool nov_tecla(int k)
 {
+    if (nov_parado()) {                  // esperando na fileira: as setas escolhem, ENTER e TAB levam ao resumo
+        bool esq = k == KEY_LEFT || k == 'a' || k == ',', dir = k == KEY_RIGHT || k == 'd' || k == '/';
+        if (esq || dir) nov_sel = (nov_sel + (dir ? 1 : n_nov - 1)) % n_nov;   // o som sai em nov_passo
+        else if (k == KEY_ENTER || k == KEY_TAB || k == 'x') nov_resumo_abre();
+        return true;
+    }
     if (k == KEY_TAB || k == 'x') { if (nov_pronto()) nov_segue(); else nov_tudo(); return true; }
     if (k != KEY_ENTER) return true;
     if (nov_pronto()) { nov_segue(); return true; }
@@ -207,6 +240,8 @@ static const char *nov_nome(int i)
     case NV_AMULETO: return AMULETO[v].nome;
     case NV_DADO:    return TIPO[v].nome;
     case NV_ADESIVO: return ADESIVO[v].nome;
+    case NV_BOLSA:   return BOLSA[v].nome;
+    case NV_MOLDURA: return NOME_MOLDURA[v];
     default:         return "Estilo novo";
     }
 }
@@ -218,6 +253,8 @@ static uint16_t nov_cor(int i)           // o filete do card e o rotulo
     case NV_AMULETO: return AMULETO[v].cor;
     case NV_DADO:    return cor_rar(v);
     case NV_ADESIVO: return ADESIVO[v].luz;
+    case NV_BOLSA:   return BOLSA[v].cor;
+    case NV_MOLDURA: return COR_MOLDURA[v];
     default:         return C_OURO;
     }
 }
@@ -229,6 +266,8 @@ static void nov_rotulo(int i, char *s, int n)
     case NV_AMULETO: snprintf(s, (size_t)n, "amuleto"); break;
     case NV_DADO:    classe(nov[i].v, s, n); break;
     case NV_ADESIVO: snprintf(s, (size_t)n, "adesivo"); break;
+    case NV_BOLSA:   snprintf(s, (size_t)n, "bolsa"); break;
+    case NV_MOLDURA: snprintf(s, (size_t)n, "moldura de retrato"); break;
     default:         snprintf(s, (size_t)n, "estilo · %s", ANDAR_DIF[nov[i].v]); break;
     }
 }
@@ -246,6 +285,15 @@ static const char *nov_texto(int i)
     case NV_AMULETO: return AMULETO[v].desc;
     case NV_DADO:    return TEXTO_MEDIO[v];
     case NV_ADESIVO: return AD_TEXTO[v];
+    case NV_BOLSA:
+        snprintf(s, sizeof s, "%s %s Escolha no começo de uma run.", BOLSA[v].ganho, BOLSA[v].custo);
+        return s;
+    case NV_MOLDURA: {
+        static const char *const QUEM[MOL_N] = { "", "o Crupiê", "a Dona do Salão", "o Barão", "o Coringa", "o Papai Noel" };
+        snprintf(s, sizeof s, "Você venceu %s no Nível %d levando todas as rodadas. Para o seu retrato: escolha no botão estilo, "
+                 "na tela dos perfis.", QUEM[v], N_NIVEIS);
+        return s;
+    }
     default: {
         char es[96];
         estilo_do_andar(v, es, sizeof es);
@@ -274,6 +322,8 @@ static void nov_figura(int i, int cx, int cy, float desde)
         desenha_dado((float)cx, cy + sinf(desde * 3) * 2, 28, v, 0, 0, 0, 0, false);
         break;
     case NV_ADESIVO: ad_solto_d(cx, cy, v, 4, 0); break;
+    case NV_BOLSA:   ficha_bolsa(cx, cy, 34, v, 0, desde * 1.5f, false, false, 1, desde, -1); break;
+    case NV_MOLDURA: moldura_amostra(v, cx, cy - 2, 2, perfil()->avatar, false); break;
     default: {
         int lin[4], k[4], n = estilo_partes(v, lin, k);
         for (int j = 0; j < n; j++)                 // tres partes: mais juntas, acima do rotulo
@@ -299,6 +349,14 @@ static void nov_icone(int i, int cx, int cy, int r)
     case NV_AMULETO: desenha_amuleto(cx, cy, r, v, false); break;
     case NV_DADO:    desenha_dado((float)cx, (float)cy, (float)r, v, 0, 0, 0, 0, false); break;
     case NV_ADESIVO: ad_solto_d(cx, cy, v, r > 10 ? 2 : 1, 0); break;
+    case NV_BOLSA:   ficha_bolsa(cx, cy, r + 2, v, 0, 0, false, false, 1, -1, -1); break;
+    case NV_MOLDURA: {                           // so a moldura, pequena, com o fundo do retrato
+        int w = 2 * r - 2, h = 2 * r + 2;
+        gfx_rect(cx - w / 2 - 1, cy - h / 2 - 1, w + 2, h + 2, C_BARRA);
+        gfx_rect(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
+        moldura_aro(v, cx - w / 2, cy - h / 2, w, h, false);
+        break;
+    }
     default: {                                   // a primeira parte: o feltro, o dado no material ou a madeira
         int lin[4], k[4];
         if (estilo_partes(v, lin, k)) estilo_mini(lin[0], k[0], cx, cy, r);
@@ -337,7 +395,7 @@ static void nov_frente(int i, int cx, int cy, float desde)
     nov_rotulo(i, s, sizeof s);
     gfx_texto(x0 + 56 - gfx_largura(s, GFX_FINO) / 2, y0 + NOV_CH - 27, s, c, GFX_FINO, false);
     txt_sombra_c(x0 + 208, y0 + 10, nov_nome(i), nov_cor_nome(i), 1);
-    quebra_linhas(x0 + 114, y0 + 36, NOV_CW - 124, 6, nov_texto(i), C_MARFIM_S);
+    quebra_cabe(x0 + 114, y0 + 36, NOV_CW - 124, NOV_CH - 36 - 6, nov_texto(i), C_MARFIM_S);   // o que nao cabe vai para a miuda
     if (nov_grande(i)) {                         // o grande: uma faixa de luz atravessa o card
         float f = fmodf(desde, 2.2f) / 0.7f;
         if (f < 1) {
@@ -382,7 +440,9 @@ static void nov_clarao(int i, int cx, int cy, float desde)
     }
 }
 
-static int nov_slot_x(int i) { return GFX_W / 2 + (int)((i - (n_nov - 1) / 2.0f) * 30); }
+// O passo da fileira: 30, ou menos com mais de 20 cards (cabe na mesa e no mouse).
+static int nov_passo_x(void) { return n_nov > 20 ? 600 / n_nov : 30; }
+static int nov_slot_x(int i) { return GFX_W / 2 + (int)((i - (n_nov - 1) / 2.0f) * nov_passo_x()); }
 
 // A fileira: os vistos de frente, pequenos; os que faltam, de costas.
 static void nov_fileira(int atual, int etapa, float q)
@@ -429,24 +489,73 @@ static void nov_resumo(float desde)
     }
 }
 
+// Embaixo do card grande: qual e, de quantos, e o que o jogador fez (a conquista).
+static void nov_embaixo(int i, int cx)
+{
+    char s[24];
+    snprintf(s, sizeof s, "%d de %d", i + 1, n_nov);
+    if (nov[i].cq && cq_motivo[nov[i].cq - 1][0]) {   // a conquista: o que aconteceu, com os numeros
+        char m[128];
+        if (n_nov > 1) snprintf(m, sizeof m, "%s  ·  você: %s", s, cq_motivo[nov[i].cq - 1]);
+        else snprintf(m, sizeof m, "Você: %s", cq_motivo[nov[i].cq - 1]);
+        txt_c(cx, NOV_CY + NOV_CH / 2 + 6, m, C_MARFIM, false);
+    } else if (n_nov > 1) txt_c(cx, NOV_CY + NOV_CH / 2 + 6, s, C_TEXTO_M, false);
+}
+
+// Todos vistos, esperando o ENTER: a fileira de frente, o escolhido com as
+// cantoneiras e, grande no meio, ele (o mesmo card de quando virou).
+static void nov_desenha_parado(void)
+{
+    int cx = GFX_W / 2, i = nov_sel;
+    float desde = t_fase - nov_sel_t;
+    nov_fileira(n_nov, 4, 1);
+    for (int k = 0; k < n_nov; k++) {
+        int x = nov_slot_x(k);
+        if (k == i) ui_cantos(x - 13, NOV_FY - 13, 26, 26, nov_cor(k));
+        int px = nov_passo_x();
+        zona_clique(x - px / 2, NOV_FY - 16, px, 32, &nov_sel, k, 0);   // passar por cima escolhe
+    }
+    // O card grande engole o clique (e o toque, de quem quer ver a dica dele):
+    // so o clique fora dos cards abre o resumo.
+    zona_clique(cx - NOV_CW / 2, NOV_CY - NOV_CH / 2, NOV_CW, NOV_CH, NULL, 0, 0);
+    int pulo = desde < 0.16f ? (int)(sinf(desde / 0.16f * 3.1416f) * 4) : 0;
+    nov_frente(i, cx, NOV_CY - pulo, desde);
+    nov_embaixo(i, cx);
+    if (nov[i].k == NV_DADO) dica_zona(cx - NOV_CW / 2, NOV_CY - NOV_CH / 2, NOV_CW, NOV_CH, DICA_DADO, nov[i].v);
+}
+
 static void desenha_novidades(void)
 {
     ui_escurece(MESA_X0, MESA_Y0, MESA_X1 - MESA_X0, MESA_Y1 - MESA_Y0, 130);
     faixa_run(0);
     float q;
     int etapa, i = nov_atual(&etapa, &q), cx = GFX_W / 2;
+    bool parado = nov_parado();
     float desde = t_fase - (i < n_nov ? nov_virou(i) : nov_ini(n_nov));
     // Os raios vem antes do titulo: passam por baixo dele.
     if (etapa == 2) nov_raios(i, cx, NOV_CY, desde, desde < 0.15f ? desde / 0.15f : 1);
     else if (etapa == 3) nov_raios(i, cx, NOV_CY, desde, 1 - q);
+    else if (parado) {
+        float ds = t_fase - nov_sel_t;
+        nov_raios(nov_sel, cx, NOV_CY, ds, ds < 0.15f ? ds / 0.15f : 1);
+    }
     txt_sombra_c(GFX_W / 2, MESA_Y0 + 4, "NOVIDADES", C_OURO, 2);
-    if (etapa >= 0 && etapa < 4 && i < n_nov && nov[i].cq) {   // o card de uma conquista: o feito, em cima
+    int qual = parado ? nov_sel : i;     // o card que se ve no meio
+    int ys = MESA_Y0 + 30 + (gfx_letra_e_maior() ? 5 : 0);   // a letra maior cresce para cima: desce, longe do titulo
+    if ((parado || (etapa >= 0 && etapa < 4)) && qual < n_nov && nov[qual].cq) {   // o card de uma conquista: o feito, em cima
         char s[160];
-        snprintf(s, sizeof s, "Conquista: %s", CONQ[nov[i].cq - 1].texto);
-        txt_c(GFX_W / 2, MESA_Y0 + 30, s, C_OURO, false);
-    } else txt_c(GFX_W / 2, MESA_Y0 + 30, nov_sub, C_TEXTO_M, false);
+        snprintf(s, sizeof s, "Conquista: %s", CONQ[nov[qual].cq - 1].texto);
+        int f = fonte_de(false);         // a letra maior que passaria da mesa volta para a fina
+        if (gfx_largura(s, f) > MESA_X1 - MESA_X0 - 16) { f = GFX_FINO_FIXO; ys = MESA_Y0 + 30; }
+        gfx_texto(GFX_W / 2 - gfx_largura(s, f) / 2, ys, s, C_OURO, f, false);
+    } else txt_c(GFX_W / 2, ys, nov_sub, C_TEXTO_M, false);
+    if (parado) {
+        nov_desenha_parado();
+        rodape_run(nov[nov_sel].k == NV_DADO ? "setas escolhem  ·  I detalhes  ·  ENTER segue" : "setas escolhem  ·  ENTER segue");
+        return;
+    }
     if (etapa == 4) {
-        nov_resumo(desde);
+        nov_resumo(t_fase - nov_t_resumo);
         rodape_run("ENTER segue");
         return;
     }
@@ -468,14 +577,7 @@ static void desenha_novidades(void)
             int pulo = desde < 0.16f ? (int)(sinf(desde / 0.16f * 3.1416f) * 4) : 0;
             nov_frente(i, cx, NOV_CY - pulo, desde);
             nov_clarao(i, cx, NOV_CY, desde);
-            char s[24];
-            snprintf(s, sizeof s, "%d de %d", i + 1, n_nov);
-            if (nov[i].cq && cq_motivo[nov[i].cq - 1][0]) {   // a conquista: o que aconteceu, com os numeros
-                char m[128];
-                if (n_nov > 1) snprintf(m, sizeof m, "%s  ·  você: %s", s, cq_motivo[nov[i].cq - 1]);
-                else snprintf(m, sizeof m, "Você: %s", cq_motivo[nov[i].cq - 1]);
-                txt_c(cx, NOV_CY + NOV_CH / 2 + 6, m, C_MARFIM, false);
-            } else if (n_nov > 1) txt_c(cx, NOV_CY + NOV_CH / 2 + 6, s, C_TEXTO_M, false);
+            nov_embaixo(i, cx);
             if (nov[i].k == NV_DADO) dica_zona(cx - NOV_CW / 2, NOV_CY - NOV_CH / 2, NOV_CW, NOV_CH, DICA_DADO, nov[i].v);
         } else {                                 // de frente, encolhendo de volta ao lugar
             float e = q * q;
@@ -485,5 +587,7 @@ static void desenha_novidades(void)
             nov_icone(i, x, y, 9 + (int)((1 - e) * 14));
         }
     }
-    rodape_run(nov_pronto() ? "ENTER segue" : n_nov > 1 ? "ENTER acelera  ·  TAB mostra tudo" : "ENTER acelera");
+    bool dado1 = n_nov == 1 && nov[0].k == NV_DADO;   // o card unico de frente, um dado: os detalhes
+    rodape_run(nov_pronto() ? (dado1 ? "I detalhes  ·  ENTER segue" : "ENTER segue")
+               : n_nov > 1 ? "ENTER acelera  ·  TAB mostra tudo" : "ENTER acelera");
 }

@@ -403,17 +403,7 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
 // pela Moldura (adesivos_no_pouso).
 static void moldura_fila(int j, int k, int *viz)
 {
-    viz[0] = viz[1] = AD_NADA;
-    const peca_t *p = peca_fila(j, k);
-    if (!p || ad_no_lado(p, F[j].lado[k]) != AD_MOLDURA) return;
-    for (int q = 0; q < 2; q++) {
-        int l = F[j].lado[k] + (q ? 1 : -1);
-        if (l < ad_lado_min(p->tipo) || l > ad_lado_max(p->tipo)) continue;
-        int b = ad_no_lado(p, l);
-        if (b == AD_MOLDURA || b == AD_DUPLA || b == AD_PATINHO || b == AD_HOLOGRAFICO || b == AD_PURPURINA
-            || b == AD_CARIMBO || (ad_do_pouso(b) && b != AD_REMENDO)) continue;
-        viz[q] = b;
-    }
+    for (int q = 0; q < 2; q++) viz[q] = ad_moldura_fila(j, k, q);   // (fila.inc)
 }
 // As Miras de j (as do lado de cima, as da Dupla Face e da Moldura, e a
 // repeticao do Carimbo e da Tela), pela mesma ordem da passada dos adesivos.

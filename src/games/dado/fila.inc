@@ -143,8 +143,27 @@ static int ad_oposto_fila(int j, int k)
     int b = ad_no_lado(p, ad_oposto(p->tipo, F[j].lado[k]));
     return b == AD_DUPLA || b == AD_PATINHO || ad_do_pouso(b) ? AD_NADA : b;
 }
-// O adesivo a age no dado k de j: o do lado de cima, ou o de baixo pela Dupla Face.
-static bool ad_fila_tem(int j, int k, int a) { return a && (ad_fila(j, k) == a || ad_oposto_fila(j, k) == a); }
+// A Moldura no lado de cima do dado k de j: o adesivo do lado vizinho q (0: o
+// de numero de baixo, 1: o de cima) tambem age. Devolve qual (0: nenhum - ou um
+// que ela nao faz agir: os que mexem no lance, fora o Remendo, que soma no
+// numero dela; o Patinho Feio, a Dupla Face, o Holografico, a Purpurina, o
+// Carimbo e outra Moldura).
+static int ad_moldura_fila(int j, int k, int q)
+{
+    const peca_t *p = peca_fila(j, k);
+    if (!p || ad_no_lado(p, F[j].lado[k]) != AD_MOLDURA) return AD_NADA;
+    int l = F[j].lado[k] + (q ? 1 : -1);
+    if (l < ad_lado_min(p->tipo) || l > ad_lado_max(p->tipo)) return AD_NADA;
+    int b = ad_no_lado(p, l);
+    return b == AD_MOLDURA || b == AD_DUPLA || b == AD_PATINHO || b == AD_HOLOGRAFICO || b == AD_PURPURINA
+        || b == AD_CARIMBO || (ad_do_pouso(b) && b != AD_REMENDO) ? AD_NADA : b;
+}
+// O adesivo a age no dado k de j: o do lado de cima, o de baixo pela Dupla
+// Face, ou um vizinho pela Moldura.
+static bool ad_fila_tem(int j, int k, int a)
+{
+    return a && (ad_fila(j, k) == a || ad_oposto_fila(j, k) == a || ad_moldura_fila(j, k, 0) == a || ad_moldura_fila(j, k, 1) == a);
+}
 // A Casca de Banana: quantas o jogador r tem na mesa (a de baixo da Dupla Face
 // conta; carimbada, duas), no maximo quatro. A primeira faz o 4o dado do
 // oponente escorregar; a segunda, o 3o tambem; a terceira, o 2o; a quarta, o 1o.
@@ -178,11 +197,12 @@ static int casca_dado(int r, int n)
     return -1;
 }
 // O Impermeavel: o dado k de j esta com a capa? Tirou o lado dele nesta
-// rodada, ou numa de antes desta partida. Nao quebra, nao queima, nao e comido.
+// rodada (ou ele agiu pela Dupla Face ou pela Moldura), ou numa de antes desta
+// partida. Nao quebra, nao queima, nao e comido.
 static bool impermeavel(int j, int k)
 {
     const peca_t *p = peca_fila(j, k);
-    return p && (p->capa || ad_no_lado(p, F[j].lado[k]) == AD_IMPERMEAVEL);
+    return p && (p->capa || ad_fila_tem(j, k, AD_IMPERMEAVEL));
 }
 // O Vidro que tirou 1 se estilhaca (com a capa, nao).
 static bool vidro_quebra(int j, int k) { return F[j].tipo[k] == D_VIDRO && F[j].cru[k] == 1 && !impermeavel(j, k); }

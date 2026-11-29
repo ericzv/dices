@@ -10290,6 +10290,68 @@ int main(void)
             for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
             limpa();
         }
+        // A Moldura faz agir tambem a Casca de Banana, a Coleira, a armadilha da
+        // Ratoeira e a bolha do Impermeavel - esta ja na rodada, como pela Dupla Face.
+        {
+#define ZERA_COLS() for (int i = 0; i < 8; i++) { J[0].col[i] = (peca_t){ .tipo = D_D6 }; J[1].col[i] = (peca_t){ .tipo = D_D6 }; }
+            ZERA_COLS();
+            ad_cola(&J[0].col[0], 4, AD_MOLDURA); ad_cola(&J[0].col[0], 5, AD_CASCA);
+            limpa(); joga_ad(0, 0, 4);
+            CONFERE(cascas_de(0) == 1, "Moldura: a Casca vizinha conta (%d)", cascas_de(0));
+            limpa(); joga_ad(0, 0, 5);
+            CONFERE(cascas_de(0) == 1, "Casca de cima: conta (%d)", cascas_de(0));
+            limpa(); joga_ad(0, 0, 2);
+            CONFERE(cascas_de(0) == 0, "caindo longe da Moldura e da Casca: nenhuma (%d)", cascas_de(0));
+            // A Coleira vizinha cobra o ladrao.
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 4, AD_MOLDURA); ad_cola(&J[1].col[0], 3, AD_COLEIRA);
+            limpa();
+            joga_ad(1, 0, 4);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            d = fim();
+            bool cobrou = false;
+            for (int i = 0; i < n_ev; i++) cobrou |= ev_tipo_ad(i, AD_COLEIRA) && ev[i].alvo_j == 0 && ev[i].valor == COLEIRA_PERDE;
+            CONFERE(d.est[1][0] == V_ROUBADO && cobrou, "Moldura: a Coleira vizinha cobra o Gatuno (%d, %d)", d.est[1][0], cobrou);
+            // O Impermeavel vizinho (e o de baixo, pela Dupla Face): a bolha ja segura o roubo.
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 4, AD_MOLDURA); ad_cola(&J[1].col[0], 5, AD_IMPERMEAVEL);
+            limpa();
+            joga_ad(1, 0, 4);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            CONFERE(impermeavel(1, 0), "Moldura: o Impermeavel vizinho ja protege na rodada");
+            d = fim();
+            CONFERE(d.est[1][0] != V_ROUBADO, "Moldura: o Gatuno bate na bolha do Impermeavel vizinho (%d)", d.est[1][0]);
+            ZERA_COLS();
+            ad_cola(&J[1].col[0], 2, AD_DUPLA); ad_cola(&J[1].col[0], 5, AD_IMPERMEAVEL);
+            limpa();
+            joga_ad(1, 0, 2);
+            joga(0, D_D2, 1); joga(0, D_D6, 2); joga(0, D_GATUNO, 3);
+            CONFERE(impermeavel(1, 0), "Dupla Face: o Impermeavel de baixo ja protege na rodada");
+            d = fim();
+            CONFERE(d.est[1][0] != V_ROUBADO, "Dupla Face: o Gatuno bate na bolha do Impermeavel de baixo (%d)", d.est[1][0]);
+            ZERA_COLS();
+            J[0].col[0] = (peca_t){ .tipo = D_VIDRO };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA); ad_cola(&J[0].col[0], 2, AD_IMPERMEAVEL);
+            limpa(); joga_ad(0, 0, 1);
+            CONFERE(!vidro_quebra(0, 0), "Moldura: o Vidro que tirou 1 com o Impermeavel vizinho nao se estilhaca");
+            J[0].col[0] = (peca_t){ .tipo = D_VIDRO };
+            ad_cola(&J[0].col[0], 1, AD_MOLDURA);
+            limpa(); joga_ad(0, 0, 1);
+            CONFERE(vidro_quebra(0, 0), "sem o Impermeavel vizinho, o Vidro se estilhaca");
+            // A armadilha da Ratoeira vizinha fecha no ataque.
+            ZERA_COLS();
+            ad_cola(&J[0].col[1], 6, AD_MOLDURA); ad_cola(&J[0].col[1], 5, AD_RATOEIRA);
+            limpa();
+            joga_ad(0, 0, 5); joga_ad(0, 1, 6);
+            joga(1, D_CARRASCO, 4);
+            d = fim();
+            int rato = 0;
+            for (int e = 0; e < n_ev; e++) rato += ev[e].tipo == EV_ADESIVO && ev[e].ad == AD_RATOEIRA && ev[e].alvo_j == 1;
+            CONFERE(d.est[0][1] == V_ANULADO && rato == 1, "Moldura: a Ratoeira vizinha fecha no Carrasco (%d, %d)", d.est[0][1], rato);
+            ZERA_COLS();
+#undef ZERA_COLS
+            limpa();
+        }
         // O Mosaico: +1 por adesivo nos seus dados lancados, ele incluido.
         for (int i = 0; i < 8; i++) J[0].col[i] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[0], 1, AD_LOBO); ad_cola(&J[0].col[0], 2, AD_LOBO);

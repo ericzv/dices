@@ -3141,12 +3141,12 @@ int main(void)
             limpa(); joga(1, D_D4, 1); joga(1, D_D4, 2); joga(1, D_D6, 3); joga(1, D_D8, 5);
             joga(0, D_D12, 9); joga(0, D_BONECO, 8); d = fim();
             CONFERE(d.est[1][3] == V_VALIDO, "Boneco caido nao congela");
-            // Jingle Bell: com 2 ou mais valendo, +4 em cada; um so, nada.
+            // Jingle Bell: com 2 ou mais valendo, +3 em cada; um so, nada.
             limpa(); joga(0, D_JINGLE, 2); joga(0, D_JINGLE, 3); d = fim();
-            CONFERE(d.total[0] == 2 + 3 + 2 * JINGLE_PTS, "dois Jingle Bells: esperava 13, deu %d", d.total[0]);
+            CONFERE(d.total[0] == 2 + 3 + 2 * JINGLE_PTS, "dois Jingle Bells: esperava %d, deu %d", 2 + 3 + 2 * JINGLE_PTS, d.total[0]);
             CONFERE(poder_armado(0, 0) == 1 && poder_armado(0, 1) == 1, "dois sinos valendo: armados");
             limpa(); joga(0, D_JINGLE, 1); joga(0, D_JINGLE, 2); joga(0, D_D6, 3); joga(0, D_JINGLE, 3); d = fim();
-            CONFERE(d.total[0] == 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, "tres Jingle Bells: esperava 21, deu %d", d.total[0]);
+            CONFERE(d.total[0] == 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, "tres Jingle Bells: esperava %d, deu %d", 1 + 2 + 3 + 3 + 3 * JINGLE_PTS, d.total[0]);
             limpa(); joga(0, D_JINGLE, 2); joga(0, D_D6, 6); joga(0, D_JINGLE, 3); d = fim();
             CONFERE(d.total[0] == 2, "um Jingle so valendo (o outro caiu) nao toca: deu %d", d.total[0]);
             limpa(); joga(0, D_JINGLE, 4); d = fim();

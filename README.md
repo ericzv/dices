@@ -442,17 +442,15 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   (feltro verde, filete de latão e uma ficha em cada canto), a da Dona
   (veludo vinho, pérolas e rosas), a do Barão (ouro, com a coroa e rubis), a
   do Coringa (arlequim roxo e ouro, com guizos) e a do Papai Noel (bengala
-  doce, neve e azevinho). As dos quatro chefes se ganham por **partidas
-  vencidas** contra cada um no Desafiante, em qualquer nível: a do Crupiê na
-  5ª vitória sobre ele, a da Dona do Salão na 7ª, a do Barão na 9ª e a do
-  Coringa na 10ª. Conta a partida vencida (não importa quantas rodadas você
-  perdeu nela), uma vez, no fim dela; a perdida não conta, e a partida
-  contra o Papai Noel não soma na conta do Barão. A linha da moldura mostra
-  quanto falta: "vitórias: Crupiê 3 de 5 · Dona 0 de 7 · ...". A do Papai
-  Noel segue como era: só em dezembro, quando ele senta no lugar do Barão,
-  vencendo-o no Nível 10 e levando todas as rodadas da partida - nenhuma
-  perdida, nenhuma empatada, nenhuma de que você correu (a rodada de que o
-  oponente corre é sua). Ganha, desce o aviso e ela vem num card de novidade
+  doce, neve e azevinho). Elas se ganham por **partidas vencidas** contra
+  cada chefe no Desafiante, em qualquer nível: a do Crupiê na 5ª vitória
+  sobre ele, a da Dona do Salão na 7ª, a do Barão na 9ª, a do Coringa na 10ª
+  e a do Papai Noel (só em dezembro, quando ele senta no lugar do Barão) na
+  10ª. Conta a partida vencida (não importa quantas rodadas você perdeu
+  nela), uma vez, no fim dela; a perdida não conta, e a partida contra o
+  Papai Noel soma na conta dele, não na do Barão. A linha da moldura mostra
+  quanto falta para as dos quatro chefes: "vitórias: Crupiê 3/5 · Dona 0/7
+  · ..." (a do Papai Noel, não). Ganha, desce o aviso e ela vem num card de novidade
   ("Você venceu o Crupiê 5 vezes..."); não entra sozinha no retrato: quem
   escolhe é você, na tela de Estilo. A escolhida vai em volta do retrato do
   perfil onde ele aparecer: na faixa da mesa (no Desafiante e com dois na
@@ -530,7 +528,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   de texto num arquivo da pasta **registros**, ao lado do jogo (no Mac, ao
   lado do .app). A pasta fica mesmo trocando o .exe por uma versão nova; um
   arquivo por vez que o jogo abre, com a data, a hora e a versão no nome
-  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.62.txt`). Cada linha é uma coisa que
+  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.63.txt`). Cada linha é uma coisa que
   aconteceu, em JSON: a run, a loja (a vitrine com os preços, o que comprou,
   colou, trocou e tirou), o amuleto (e os que havia), a partida (oponente,
   mesa, nível da IA, as duas bolsas e os amuletos), cada rodada (quem abre,

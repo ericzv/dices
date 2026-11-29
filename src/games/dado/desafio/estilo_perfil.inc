@@ -202,7 +202,7 @@ static void es_vitorias(int x, int y)
     char s[120] = "vitórias:";
     int n = 0;
     for (int m = MOL_CRUPIE; m < MOL_N; m++) {
-        if (!MOL_VEZES[m] || moldura_ganha_de(perfil(), m)) continue;
+        if (m == MOL_NOEL || !MOL_VEZES[m] || moldura_ganha_de(perfil(), m)) continue;   // (o Papai Noel: sem dica)
         int v = moldura_vitorias_de(perfil(), m);
         size_t l = strlen(s);
         snprintf(s + l, sizeof s - l, "%s%s %d/%d", n++ ? " · " : " ", CURTO[m], v < MOL_VEZES[m] ? v : MOL_VEZES[m], MOL_VEZES[m]);

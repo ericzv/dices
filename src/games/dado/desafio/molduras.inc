@@ -1,10 +1,9 @@
 // ---------------------------------------------------------------------------
 // As molduras de retrato: cada chefe da a sua a quem o vence um tanto de
 // vezes no Desafiante, em qualquer nivel (MOL_VEZES: o Crupie 5, a Dona 7, o
-// Barao 9, o Coringa 10 - partidas vencidas, contadas no fim de cada uma). A
-// do Papai Noel, que em dezembro senta no lugar do Barao, segue como era: no
-// ultimo nivel, levando todas as rodadas da partida - nenhuma perdida,
-// nenhuma empatada (conquistas.inc, cq_partida_fim). O perfil escolhe uma na
+// Barao 9, o Coringa 10, o Papai Noel - que em dezembro senta no lugar do
+// Barao, e cuja partida nao soma na conta dele - 10; partidas vencidas,
+// contadas no fim de cada uma: conquistas.inc, cq_partida_fim). O perfil escolhe uma na
 // tela de Estilo; ela vai em volta do retrato dele onde ele aparecer: a faixa
 // da mesa, os perfis, a foto da run campea e a escolha dos dois jogadores. O
 // visitante e os oponentes ficam com a moldura de sempre.
@@ -14,8 +13,8 @@
 // cq_reserva[1]: a que esta em uso (MOL_NENHUMA: a de latao, de sempre).
 // cq_reserva[2], bit 0: o Saco de Lixo ja apareceu aberto na escolha da bolsa
 // (o bit dele em bolsas_vistas um jogo mais velho apaga: perfis_le_de).
-// cq_reserva[3..6]: as partidas vencidas contra o Crupie, a Dona, o Barao e o
-// Coringa (um byte cada, ate 255; as de antes desta conta nao ficaram
+// cq_reserva[3..7]: as partidas vencidas contra o Crupie, a Dona, o Barao, o
+// Coringa e o Papai Noel (um byte cada, ate 255; as de antes desta conta nao ficaram
 // guardadas: comeca do zero, e a moldura ja ganha continua ganha).
 // ---------------------------------------------------------------------------
 enum { MOL_NENHUMA, MOL_CRUPIE, MOL_DONA, MOL_BARAO, MOL_CORINGA, MOL_NOEL, MOL_N };
@@ -23,7 +22,7 @@ enum { MOL_NENHUMA, MOL_CRUPIE, MOL_DONA, MOL_BARAO, MOL_CORINGA, MOL_NOEL, MOL_
 #define RES_LIXO_VISTA 1                 // cq_reserva[2]
 #define RES_VENCEU 3                     // cq_reserva[RES_VENCEU + m - MOL_CRUPIE]: as vitorias contra o chefe da moldura m
 // Quantas vitorias contra o chefe dao a moldura dele (0: nao e por vitorias).
-static const uint8_t MOL_VEZES[MOL_N] = { 0, 5, 7, 9, 10, 0 };
+static const uint8_t MOL_VEZES[MOL_N] = { 0, 5, 7, 9, 10, 10 };
 static const char *const NOME_MOLDURA[MOL_N] = { "Nenhuma", "Moldura do Crupiê", "Moldura da Dona", "Moldura do Barão",
                                                  "Moldura do Coringa", "Moldura do Papai Noel" };
 static const uint16_t COR_MOLDURA[MOL_N] = { C_LATAO, C_VERDE, C_VINHO_CLR, C_OURO, C_REAL, C_BRASA };
@@ -69,21 +68,18 @@ static bool moldura_conta_vitoria(perfil_t *p, int m)
     if (*v < 255) (*v)++;
     return *v >= MOL_VEZES[m];
 }
-// Como se ganha: "Vença o Crupiê 5 vezes"; a do Papai Noel, "Vença o Papai
-// Noel (em dezembro) no Nível 10 sem perder nem empatar nenhuma rodada".
+// Como se ganha: "Vença o Crupiê 5 vezes".
 static const char *const MOL_QUEM[MOL_N] = { "", "o Crupiê", "a Dona do Salão", "o Barão", "o Coringa", "o Papai Noel" };
 static void moldura_como(int m, char *s, int n)
 {
     if (m <= MOL_NENHUMA || m >= MOL_N) { snprintf(s, (size_t)n, "A moldura de sempre"); return; }
-    if (MOL_VEZES[m]) snprintf(s, (size_t)n, "Vença %s %d vezes", MOL_QUEM[m], MOL_VEZES[m]);
-    else snprintf(s, (size_t)n, "Vença %s (em dezembro) no Nível %d sem perder nem empatar nenhuma rodada", MOL_QUEM[m], N_NIVEIS);
+    snprintf(s, (size_t)n, "Vença %s %d vezes", MOL_QUEM[m], MOL_VEZES[m]);
 }
 // O que aconteceu, para o card e o registro: "Você venceu o Crupiê 5 vezes".
 static void moldura_feito(int m, char *s, int n)
 {
     if (m <= MOL_NENHUMA || m >= MOL_N) { s[0] = 0; return; }
-    if (MOL_VEZES[m]) snprintf(s, (size_t)n, "venceu %s %d vezes", MOL_QUEM[m], MOL_VEZES[m]);
-    else snprintf(s, (size_t)n, "venceu %s no Nível %d levando todas as rodadas", MOL_QUEM[m], N_NIVEIS);
+    snprintf(s, (size_t)n, "venceu %s %d vezes", MOL_QUEM[m], MOL_VEZES[m]);
 }
 
 // ---- O desenho --------------------------------------------------------------

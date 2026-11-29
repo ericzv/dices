@@ -1093,34 +1093,28 @@ static void balao_em(int tx, int ty, const char *s, const char *dito, float q)
 #define PR_W (RT_W * 2 + 6)
 #define PR_H (RT_H * 2 + 6)
 static int retrato_dois(int j);          // desafio/telas.inc: o rosto de cada um com dois na mesma mesa (-1: nenhum)
-// O busto liso de quem joga sem perfil (dois na mesma mesa): a cabeca e os
-// ombros na cor do jogador, com o numero dele no peito.
-static void busto_liso(int x, int y, int esc, int j)
+// O visitante (dois na mesma mesa, sem perfil): so a silhueta escura da
+// cabeca e dos ombros, um tom acima do fundo, com o contorno dos retratos.
+static void silhueta_visitante(int x, int y, int esc)
 {
     static const struct { int8_t x, y, w, h; } P[] = {      // em pontos do retrato (RT_W x RT_H)
         { 8, 5, 6, 1 }, { 7, 6, 8, 7 }, { 8, 13, 6, 1 },     // a cabeca
         { 9, 14, 4, 2 },                                     // o pescoco
         { 5, 16, 12, 1 }, { 4, 17, 14, 1 }, { 3, 18, 16, 9 },   // os ombros e o peito
     };
-    uint16_t r[4];
-    rampa_de(J[j].cor, r);
-    for (int passo = 0; passo < 2; passo++)                 // o contorno escuro, depois a cor
+    for (int passo = 0; passo < 2; passo++)                 // o contorno, depois o corpo escuro
         for (unsigned i = 0; i < sizeof P / sizeof P[0]; i++) {
             int e = passo ? 0 : 1, h = P[i].y + P[i].h + e > RT_H ? RT_H - P[i].y + e : P[i].h + 2 * e;
-            gfx_rect(x + (P[i].x - e) * esc, y + (P[i].y - e) * esc, (P[i].w + 2 * e) * esc, h * esc, passo ? r[2] : C_BARRA);
+            gfx_rect(x + (P[i].x - e) * esc, y + (P[i].y - e) * esc, (P[i].w + 2 * e) * esc, h * esc, passo ? C_EBANO : C_BARRA);
         }
-    gfx_rect(x + 8 * esc, y + 6 * esc, 2 * esc, esc, r[3]);          // a luz na cabeca e no ombro
-    gfx_rect(x + 4 * esc, y + 18 * esc, 3 * esc, esc, r[3]);
-    gfx_rect(x + 13 * esc, y + 12 * esc, 2 * esc, esc, r[1]);        // a sombra do queixo e do lado
-    gfx_rect(x + 17 * esc, y + 20 * esc, 2 * esc, 7 * esc, r[1]);
-    char n[2] = { (char)('1' + j), 0 };
-    gfx_texto(x + RT_W * esc / 2 - gfx_largura(n, 1) / 2, y + 18 * esc - 1, n, C_BARRA, 1, true);
+    gfx_rect(x + 8 * esc, y + 6 * esc, 2 * esc, esc, C_EBANO_B);     // um fio de luz na cabeca e no ombro
+    gfx_rect(x + 4 * esc, y + 18 * esc, 3 * esc, esc, C_EBANO_B);
 }
 static bool retrato_faixa_mede;          // retrato_faixa so devolve onde o nome comeca, sem desenhar
 static int retrato_faixa(int j, int x, int y0)
 {
     // Com dois na mesma mesa, cada faixa tem o rosto de quem joga nela (o
-    // avatar do perfil, ou o busto liso), na moldura da cor do jogador.
+    // avatar do perfil, ou a silhueta do visitante), na moldura da cor do jogador.
     bool dois = modo == M_DOIS, cima = dois ? j != baixo : j == 1;
     int perso = dois ? retrato_dois(j) : j == 1 ? fala_perso : avatar_retrato();
     if (!dois && (perso < 0 || (j == 1 && fase == F_FIM))) return x + 12;   // no fim da partida, o oponente desce para a mesa (grande)
@@ -1143,7 +1137,7 @@ static int retrato_faixa(int j, int x, int y0)
         gfx_rect(px - 4, fy, 1, PR_H, pc); gfx_rect(px - 3 + PR_W, fy, 1, PR_H, pc);
     }
     gfx_rect(px, py, w, h, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
-    if (perso < 0) busto_liso(px, py, esc, j);
+    if (perso < 0) silhueta_visitante(px, py, esc);
     else if (!dois && j == 1 && t_entrada > 0) { }             // ele ainda esta chegando (colecao.inc)
     else {
         olhar_na_faixa = !dois && j == 1;                       // so este retrato olha em volta (o do oponente, na faixa)

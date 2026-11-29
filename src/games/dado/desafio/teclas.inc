@@ -239,6 +239,9 @@ static bool des_tecla(int k, int e)
     case F_RBOLSAS:
         return bs_tecla(k, e);
 
+    case F_DOIS:
+        return dois_tecla(k, e);
+
     default:
         return false;
     }

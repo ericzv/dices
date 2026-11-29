@@ -108,13 +108,14 @@ static void plaqueta_num(int cx, int cy, int k, uint16_t cor, uint16_t letra, bo
 // e sai virando de lado, como placa que gira no prego. Com duas pessoas na
 // mesa, diz de quem e a vez.
 static float sai_mola(float q);          // desafio/desenho.inc
+static int dois_perfil_de(int j);        // desafio/telas.inc: o perfil de quem joga em cada lugar (-1: visitante)
 static void plaqueta_sua_vez(int cx, int y_beira)
 {
     if (t_sua_vez <= 0 || fase != F_ORDEM) return;
     float e = SUA_VEZ_T - t_sua_vez - 0.12f;            // espera a mao chegar
     if (e < 0) return;
     char s[40];
-    if (modo == M_DOIS) snprintf(s, sizeof s, "VEZ DO %s", J[vez].nome);   // JOGADOR 1 ou JOGADOR 2
+    if (modo == M_DOIS) snprintf(s, sizeof s, dois_perfil_de(vez) >= 0 ? "VEZ DE %s" : "VEZ DO %s", J[vez].nome);   // o nome do perfil, ou VISITANTE
     else snprintf(s, sizeof s, "SUA VEZ");
     int f = fonte_de(true), W = gfx_largura(s, f) + 22, h = UI_PLAQUETA_H + 2;
     float q = t_sua_vez < 0.22f ? t_sua_vez / 0.22f : 1;

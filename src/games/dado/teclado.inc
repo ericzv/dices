@@ -76,6 +76,7 @@ static bool aperto_do_mouse;            // o clique ja disse qual botao afunda
 void dado_tecla(const key_event_t *ev_)
 {
     int k = ev_->key;
+    tempo_entrada();                              // alguem esta ai: o tempo de jogo conta (desafio/perfis.inc)
     if (!armando) armada.ativo = false;
     if (k >= 'A' && k <= 'Z') k += 32;
     if (ctrl_aberto) { ctrl_tecla(k); return; }     // o quadro dos controles fica com as teclas
@@ -174,6 +175,7 @@ void dado_mouse(int x, int y, int acao)
     mouse_x = x;
     mouse_y = y;
     if (acao < 0) return;                               // (so a escala mudou: o mouse nao andou)
+    tempo_entrada();
     bool toque = acao == 3;
     if (toque) acao = 1;
     if (acao == 2) { manda_tecla(KEY_BKSP); return; }
@@ -310,12 +312,7 @@ static void menu_executa(int i)
         des_abre_perfis();
         break;
     case MN_DOIS:
-        modo = M_DOIS;
-        cpu = 0;
-        remoto = 0;
-        baixo = 0;
-        poe_nomes();
-        abre_loja();
+        dois_abre();                         // cada um escolhe o seu perfil (desafio/dois.inc)
         break;
     case MN_ONLINE:
         online_cur = 0;

@@ -29,6 +29,7 @@
 #include "desafio/loja.inc"       // a loja depois de cada mesa
 #include "desafio/amuleto_escolha.inc" // a escolha e a troca de amuleto
 #include "desafio/telas.inc"      // perfis e dificuldades
+#include "desafio/dois.inc"       // 2 jogadores: cada um escolhe o seu perfil (ou visitante)
 #include "desafio/predio_salas.inc" // as salas de cada andar do cassino
 #include "desafio/predio.inc"     // o predio e a botoeira da tela de Dificuldade
 #include "desafio/bolsa_escolha.inc" // a escolha da bolsa, em fichas, no comeco da run

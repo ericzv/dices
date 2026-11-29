@@ -6,7 +6,7 @@ static bool menu_sem_partida(void)
 {
     return fase == F_ABERTURA || fase == F_CATALOGO || fase == F_TUTORIAL || fase == F_ONLINE
         || fase == F_PERFIS || fase == F_PCRIA || fase == F_RDIFIC || fase == F_HIST || fase == F_ESTILO
-        || fase == F_RBOLSAS;
+        || fase == F_RBOLSAS || fase == F_DOIS;
 }
 
 static void menu_passo(float dt);        // as fichas do menu (menus.inc)
@@ -15,11 +15,13 @@ static void foto_clique(float antes, float agora);
 static void poeira_passo(float dt);       // o pouso: a poeira e o achatado (mesa.inc)
 static bool som_passo(float dt_real);     // o painel do som e a trilha na cadeia (painel_som.inc)
 static bool ctrl_passo(float dt_real);    // o quadro dos controles (painel_controles.inc)
+static void tempo_passo(float dt_real);   // o tempo de jogo de cada perfil (desafio/perfis.inc)
 
 void dado_passo(float dt)
 {
     float dt_real = dt;                  // baloes e avisos: no tempo de quem le
     t_relogio = fmodf(t_relogio + dt_real, 1000.0f);
+    tempo_passo(dt_real);
     if (t_trans >= 0) t_trans += dt_real;            // a transicao entre telas (quadro.inc)
     t_detalhe += dt_real;
     bool som_espera = som_passo(dt_real);

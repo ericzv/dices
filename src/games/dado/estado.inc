@@ -201,7 +201,8 @@ enum { F_ORDEM, F_APOSTA, F_ROLANDO, F_ARRUMA, F_RESULTADO, F_PREMIO, F_FIM,
        F_MAPA, F_RLOJA, F_RBOLSA, F_RFIM, F_RAMULETO,       // Modo Desafiante
        F_PERFIS, F_PCRIA, F_RDIFIC, F_CREDITOS, F_HIST, F_ESTILO, F_NOVIDADES,
        F_RBOLSAS,                                            // a escolha da bolsa, no comeco da run
-       F_RAVISO };                                           // vencido o Barao, do Nivel 5: ainda falta um
+       F_RAVISO,                                             // vencido o Barao, do Nivel 5: ainda falta um
+       F_DOIS };                                             // 2 jogadores: cada um escolhe o seu perfil (desafio/dois.inc)
 
 static jogador_t J[2];
 static fila_t F[2];
@@ -682,6 +683,7 @@ static bool dado_liberado(int t);
 static bool do_andar(int t);            // o que o oponente pode trazer (desafio/mapa.inc)
 static void des_resumo(char *s, int n);
 static void des_esc(void);
+static void dois_abre(void);             // desafio/dois.inc: 2 jogadores, a escolha dos perfis
 static int  remoto;                  // bit j: jogador j joga do outro computador
 static uint32_t semente_online;
 #define FILA_REDE 256

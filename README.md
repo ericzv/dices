@@ -350,7 +350,8 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   também agem: os do pouso — Massinha, Barro, Chiclete, Xerox e o contágio
   do Infectado — assim que o dado cai, os outros como se estivessem para
   cima (a bolha do Impermeável, a Casca de Banana, a Coleira, a Ratoeira...);
-  cada Remendo vizinho soma 2 ao número do lado dela; os outros que mexem
+  cada Remendo vizinho soma 2 ao número do lado dela, e duas Cascas
+  vizinhas contam duas; os outros que mexem
   no lance, o Patinho Feio, a Dupla Face, o Holográfico, a Purpurina, o
   Carimbo e outra Moldura, não), o Xerox (o
   adesivo do lado oposto ganha uma cópia, para sempre, em outro dado
@@ -529,7 +530,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   de texto num arquivo da pasta **registros**, ao lado do jogo (no Mac, ao
   lado do .app). A pasta fica mesmo trocando o .exe por uma versão nova; um
   arquivo por vez que o jogo abre, com a data, a hora e a versão no nome
-  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.61.txt`). Cada linha é uma coisa que
+  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.62.txt`). Cada linha é uma coisa que
   aconteceu, em JSON: a run, a loja (a vitrine com os preços, o que comprou,
   colou, trocou e tirou), o amuleto (e os que havia), a partida (oponente,
   mesa, nível da IA, as duas bolsas e os amuletos), cada rodada (quem abre,

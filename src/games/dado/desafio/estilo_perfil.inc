@@ -194,7 +194,7 @@ static void es_curto(int lin, int k, char *s, int n)
     if (e) *e = 0;
 }
 // As vitorias que faltam para as molduras dos chefes, na linha do titulo
-// delas: "vitórias: Crupiê 3 de 5 · Dona 0 de 7" (as ja ganhas saem da
+// delas: "vitórias: Crupiê 3/5 · Dona 0/7" (as ja ganhas saem da
 // conta), encostado na beira direita do painel, na maior letra que couber.
 static void es_vitorias(int x, int y)
 {
@@ -205,7 +205,7 @@ static void es_vitorias(int x, int y)
         if (!MOL_VEZES[m] || moldura_ganha_de(perfil(), m)) continue;
         int v = moldura_vitorias_de(perfil(), m);
         size_t l = strlen(s);
-        snprintf(s + l, sizeof s - l, "%s%s %d de %d", n++ ? "  ·  " : " ", CURTO[m], v < MOL_VEZES[m] ? v : MOL_VEZES[m], MOL_VEZES[m]);
+        snprintf(s + l, sizeof s - l, "%s%s %d/%d", n++ ? " · " : " ", CURTO[m], v < MOL_VEZES[m] ? v : MOL_VEZES[m], MOL_VEZES[m]);
     }
     if (!n) return;
     static const int8_t FONTE[4] = { GFX_FINO, GFX_FINO_FIXO, GFX_MIUDO, GFX_MIUDO_FIXO };   // a maior que couber

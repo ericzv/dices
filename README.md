@@ -342,7 +342,11 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   nela põe +2 no pavio; tirando o lado dela, valendo, paga o pavio), a
   Bússola (o próximo dado, caindo sem adesivo, rola de novo e fica o 2º se
   cair em adesivo ou for maior), a Moldura (os adesivos dos lados vizinhos
-  também agem), o Xerox (o adesivo do lado oposto ganha uma cópia, para
+  também agem: os do pouso — Massinha, Barro, Chiclete, Xerox e o contágio
+  do Infectado — assim que o dado cai, os outros no fim; cada Remendo
+  vizinho soma 2 ao número do lado dela; os outros que mexem no lance, o
+  Patinho Feio, a Dupla Face, o Holográfico, a Purpurina, o Carimbo e outra
+  Moldura, não), o Xerox (o adesivo do lado oposto ganha uma cópia, para
   sempre, em outro dado seu), a Coleira (o oponente que roubar ou
   anular o dado com um ataque perde 4 no placar; o ataque acontece) e o
   Tíquete de Metrô (com 4 dados válidos na sequência, +5); sete desde o

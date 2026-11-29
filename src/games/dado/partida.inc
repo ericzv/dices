@@ -89,8 +89,9 @@ static void poe_grudado(int j, int i)
 // Massinha e o Chiclete) mexem na bolsa na hora, e a mesa mostra cada um, por
 // vez - o germe voando ate a bolsa, a bola de barro no dado do oponente, a
 // massinha virando o Remendo, a bola de chiclete estourando e a goma
-// prendendo o dado; o veredito espera (passo.inc).
-#define POUSO_MAX 4
+// prendendo o dado; o veredito espera (passo.inc). Pela Moldura, os dos dois
+// lados vizinhos (carimbados, duas vezes cada), e ainda o pavio da Dinamite.
+#define POUSO_MAX 6
 static pouso_ad_t pouso_q[POUSO_MAX];
 static int n_pouso;
 static float t_pouso;
@@ -100,6 +101,7 @@ static float pouso_dura(const pouso_ad_t *p)
     return p->ad == AD_BARRO ? 2.0f : p->ad == AD_MASSINHA ? 1.9f : p->ad == AD_DINAMITE ? 0.9f : 1.6f;
 }
 static void flutua_em(int j, int k, uint16_t cor, float atraso, const char *fmt, int v);
+static void flutua_acima(int j, int k, uint16_t cor, float atraso, const char *fmt, int v);
 static void pouso_toca(const pouso_ad_t *p)
 {
     if (p->ad == AD_DINAMITE) {                  // o pavio cresceu: o adesivo saltando, o quanto e o chiado curtinho (nao o BUM)
@@ -113,6 +115,9 @@ static void pouso_toca(const pouso_ad_t *p)
         return;
     }
     som_toca(p->ad == AD_BARRO && p->capa ? som_adesivo(AD_IMPERMEAVEL) : som_adesivo(p->ad));
+    // O do lado vizinho, pela Moldura: o rotulo diz quem o fez agir, uma
+    // linha acima da cifra do pouso.
+    if (p->viz) flutua_acima(p->j, p->k, ADESIVO[AD_MOLDURA].fundo, 0.1f, "Moldura", 0);
     if (p->ad == AD_MASSINHA) {                  // quando a massinha vira o Remendo: o lado que ganhou +2
         int l = 1;
         while (l < AD_LADOS && !(p->lados >> l & 1)) l++;
@@ -122,8 +127,8 @@ static void pouso_toca(const pouso_ad_t *p)
 }
 static void adesivos_pousou(int j, int k)
 {
-    pouso_ad_t o[2];
-    int n = adesivos_no_pouso(j, k, o, 2), antes = n_pouso;
+    pouso_ad_t o[4];                             // (pela Moldura carimbada: os dois vizinhos, duas vezes)
+    int n = adesivos_no_pouso(j, k, o, 4), antes = n_pouso;
     for (int g = 0; g < n && n_pouso < POUSO_MAX; g++) pouso_q[n_pouso++] = o[g];
     if (k >= 0 && k < N_FILA && pavio_mais[j][k]) {   // a Dinamite que nao saiu: o pavio cresceu
         if (n_pouso < POUSO_MAX)
@@ -2153,6 +2158,12 @@ static float flut_extra;                    // o evento com o Carimbo ou a Dupla
 static void flutua_em(int j, int k, uint16_t cor, float atraso, const char *fmt, int v)
 {
     flutua(flut_x(k), flut_y(j, k), flut_d(j), cor, atraso + flut_extra, fmt, v);
+}
+// Uma linha acima (para o meio da mesa) do que sobe do dado: o rotulo de quem
+// fez o adesivo agir (a Moldura, no pouso), junto da cifra.
+static void flutua_acima(int j, int k, uint16_t cor, float atraso, const char *fmt, int v)
+{
+    flutua(flut_x(k), flut_y(j, k) + flut_d(j) * FLUT_ALT, flut_d(j), cor, atraso + flut_extra, fmt, v);
 }
 
 // O dado k de j acabou de pousar: o que ele vale sobe dele; o que caiu com

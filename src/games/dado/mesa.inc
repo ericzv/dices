@@ -956,7 +956,7 @@ static void desenha_lance(void)
             if (a) {
                 ad_face = a;
                 ad_face_aceso = !fixo_l || (v->etapa && (int)(v->t_etapa * 12) % 2 == 0);
-                if (!fixo_l && a == AD_REMENDO) mostra += 2;
+                if (!fixo_l) mostra += remenda(pc, lv) - lv;       // o Remendo (e o vizinho da Moldura)
             }
             if (v->etapa == 1 && v->t_etapa > AD_MOSTRA) {    // o Avesso: pula girando meia volta
                 float q = fminf(1, (v->t_etapa - AD_MOSTRA) / AD_VIRA), s = sinf(q * 3.1416f);

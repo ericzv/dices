@@ -3364,8 +3364,9 @@ static void marca_por_cima(int tipo, float r, uint16_t corpo, bool zerado)
     if (tipo == D_ACUMULADOR) {
         int n = marca_nivel < 0 ? 0 : (marca_nivel > ACUM_MAX ? ACUM_MAX : marca_nivel);
         // As oito casas em volta do numero, acendendo no sentido do relogio a partir de cima.
-        static const float P[ACUM_MAX][2] = { {0,-0.76f}, {0.46f,-0.54f}, {0.64f,0}, {0.46f,0.54f},
-                                              {0,0.76f}, {-0.46f,0.54f}, {-0.64f,0}, {-0.46f,-0.54f} };
+        // (As diagonais mais para dentro: o d8 e um losango, |x| + |y| <= 1.18.)
+        static const float P[ACUM_MAX][2] = { {0,-0.76f}, {0.42f,-0.44f}, {0.64f,0}, {0.42f,0.44f},
+                                              {0,0.76f}, {-0.42f,0.44f}, {-0.64f,0}, {-0.42f,-0.44f} };
         int pr = (int)(0.07f * t + 0.8f);
         for (int i = 0; i < ACUM_MAX; i++) {
             int x = MX(P[i][0] * t, P[i][1] * t), y = MY(P[i][0] * t, P[i][1] * t);

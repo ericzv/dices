@@ -289,9 +289,9 @@ static const char *nov_texto(int i)
         snprintf(s, sizeof s, "%s %s Escolha no começo de uma run.", BOLSA[v].ganho, BOLSA[v].custo);
         return s;
     case NV_MOLDURA: {
-        static const char *const QUEM[MOL_N] = { "", "o Crupiê", "a Dona do Salão", "o Barão", "o Coringa", "o Papai Noel" };
-        snprintf(s, sizeof s, "Você venceu %s no Nível %d levando todas as rodadas. Para o seu retrato: escolha no botão estilo, "
-                 "na tela dos perfis.", QUEM[v], N_NIVEIS);
+        char feito[120];
+        moldura_feito(v, feito, sizeof feito);
+        snprintf(s, sizeof s, "Você %s. Para o seu retrato: escolha no botão estilo, na tela dos perfis.", feito);
         return s;
     }
     default: {
@@ -327,7 +327,7 @@ static void nov_figura(int i, int cx, int cy, float desde)
     default: {
         int lin[4], k[4], n = estilo_partes(v, lin, k);
         for (int j = 0; j < n; j++)                 // tres partes: mais juntas, acima do rotulo
-            es_amostra(lin[j], k[j], cx, n >= 3 ? cy - 4 + (j - 1) * 32 : cy + (j * 2 - (n - 1)) * 18, true);
+            es_amostra(lin[j], k[j], cx, n >= 3 ? cy - 4 + (j - 1) * 32 : cy + (j * 2 - (n - 1)) * 18);
         break;
     }
     }

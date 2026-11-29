@@ -267,7 +267,7 @@ static void desenha_estilo(void)
                   NOME_DIF_CURTO[andar]);
     // (A frase comprida - a da moldura fechada - vai na letra fina, para caber.)
     bool larga = gfx_largura(s, fonte_de(true)) > GFX_W - 24;
-    if (larga) gfx_texto(GFX_W / 2 - gfx_largura(s, GFX_FINO_FIXO) / 2, 291, s, C_TEXTO_M, GFX_FINO_FIXO, false);
+    if (larga) gfx_texto(GFX_W / 2 - gfx_largura(s, GFX_FINO_FIXO) / 2, 288, s, C_TEXTO_M, GFX_FINO_FIXO, false);
     else txt_c(GFX_W / 2, 290, s, es_aberto(fl, k) ? C_MARFIM : C_TEXTO_M, true);
     rodape_run("setas escolhem  ·  ENTER ou ESC volta");
 }

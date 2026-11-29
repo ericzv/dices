@@ -37,6 +37,12 @@
 #include <stdio.h>
 #include <time.h>
 #include "../src/games/dado.c"
+// As bolsas que a varredura sorteia: as de antes do Saco de Lixo (ele nao tem
+// regra na mesa; sortea-lo mudaria a sequencia e a impressao sem regra nova).
+// Uma bolsa nova pede a decisao: entra no sorteio (e a impressao e gravada de
+// novo) ou fica de fora, como o Saco de Lixo.
+#define BOLSAS_VARRIDAS B_LIXO
+_Static_assert(B_N == B_LIXO + 1, "bolsa nova: decida se entra em BOLSAS_VARRIDAS");
 
 static uint16_t fb[GFX_W * GFX_H];
 uint16_t *display_fb(void) { return fb; }
@@ -517,7 +523,7 @@ static void monta_mesa(void)
             if (vp(40)) { int a = vn(A_N); amul[1] |= AM_BIT(a); op_amul_extra = a; }
         }
         if (vp(35)) reg_op = (uint8_t)(1 + vn(REG_DUENDE));
-        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(B_LIXO));   // (o Saco de Lixo nao tem regra na mesa: o sorteio segue entre as de antes, e a impressao tambem)
+        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(BOLSAS_VARRIDAS));
         run.dificuldade = (uint8_t)vn(N_NIVEIS + 1);
         fala_perso = vn(N_PERSO);
         if (reg_op == REG_MALUCO) maluco_lado = (int8_t)(vp(50) ? 2 : -1);

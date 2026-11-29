@@ -58,7 +58,15 @@ static void desenha_bolsa_pop(void)
     grade_t g = grade_cabe(no, 14, 36, 168);
     float f = g.f;
     int linhas = no ? (no + g.por - 1) / g.por : 1, passo = (int)(36 * f);
-    int w = 548, h = 78 + linhas * passo + 30 + (sua ? 16 : 0);
+    // A regra da bolsa da run: numa linha; se nem na letra miuda couber (o
+    // Saco de Lixo com a letra maior), o ganho numa e o custo na outra.
+    const bolsa_t *bo = &BOLSA[run.bolsa < B_N ? run.bolsa : 0];
+    char r2[200];
+    if (run.bolsa == B_PANO) snprintf(r2, sizeof r2, "Sem regra.");
+    else snprintf(r2, sizeof r2, "%s %s", bo->ganho, bo->custo);
+    bool duas = sua && run.bolsa != B_PANO && gfx_largura(r2, GFX_MIUDO) > 532;
+    int extra = duas ? 12 : 0;
+    int w = 548, h = 78 + linhas * passo + 30 + (sua ? 16 : 0) + extra;
     int x0 = GFX_W / 2 - w / 2, y0 = CENTRO - h / 2 + ui_entra(t_bolsa_pop, 0, UI_ENTRA_PLACA);   // a entrada padrao
     ui_cartao_aceso(x0, y0, w, h, true, C_LATAO);
 
@@ -70,21 +78,25 @@ static void desenha_bolsa_pop(void)
     else icone_bolsa(GFX_W / 2 - wt / 2 - 14, y0 + 22);
     txt_c2(GFX_W / 2 + 4, y0 + 8, s, C_LATAO);
     if (sua) {                                        // a bolsa da run e a regra dela
-        const bolsa_t *bo = &BOLSA[run.bolsa < B_N ? run.bolsa : 0];
         snprintf(s, sizeof s, "%s  ·  %d dados", bo->nome, n);
         txt_c(GFX_W / 2, y0 + 42, s, bo->cor == BOLSA[B_PANO].cor ? C_MARFIM_S : bo->cor, true);
-        char r2[200];
-        if (run.bolsa == B_PANO) snprintf(r2, sizeof r2, "Sem regra.");
-        else snprintf(r2, sizeof r2, "%s %s", bo->ganho, bo->custo);
-        int f = gfx_largura(r2, GFX_FINO) <= 560 ? GFX_FINO : GFX_MIUDO;
-        gfx_texto(GFX_W / 2 - gfx_largura(r2, f) / 2, y0 + (f == GFX_FINO ? 56 : 62), r2, C_TEXTO_M, f, false);
+        if (duas) {
+            for (int l = 0; l < 2; l++) {
+                const char *t = l ? bo->custo : bo->ganho;
+                int fl = gfx_largura(t, GFX_FINO) <= 532 ? GFX_FINO : GFX_MIUDO;
+                gfx_texto(GFX_W / 2 - gfx_largura(t, fl) / 2, y0 + 58 + l * 12, t, C_TEXTO_M, fl, false);
+            }
+        } else {
+            int f = gfx_largura(r2, GFX_FINO) <= 560 ? GFX_FINO : GFX_MIUDO;
+            gfx_texto(GFX_W / 2 - gfx_largura(r2, f) / 2, y0 + (f == GFX_FINO ? 56 : 62), r2, C_TEXTO_M, f, false);
+        }
     } else {
         snprintf(s, sizeof s, "%d dados", n);
         txt_c(GFX_W / 2, y0 + 44, s, C_MARFIM_S, false);
     }
 
     // Os dados. O mouse em cima diz o que cada um faz.
-    int topo = y0 + 66 + (sua ? 16 : 0), r = (int)(13 * f + 0.5f);
+    int topo = y0 + 66 + (sua ? 16 : 0) + extra, r = (int)(13 * f + 0.5f);
     for (int k = 0; k < no; k++) {
         int i = ord[k], lin = k / g.por, c = k % g.por;
         int na_linha = no - lin * g.por < g.por ? no - lin * g.por : g.por;

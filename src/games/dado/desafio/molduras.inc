@@ -46,12 +46,12 @@ static int moldura_do_chefe(int c, int perso)
     if (perso == PERSO_NOEL) return MOL_NOEL;
     return c >= CH_CRUPIE && c <= CH_CORINGA ? MOL_CRUPIE + c : MOL_NENHUMA;
 }
-// Como se ganha: "Vença o Crupiê no Nível 10 levando todas as rodadas".
+// Como se ganha: "Vença o Crupiê no Nível 10 sem perder nem empatar nenhuma rodada".
 static void moldura_como(int m, char *s, int n)
 {
     static const char *const QUEM[MOL_N] = { "", "o Crupiê", "a Dona do Salão", "o Barão", "o Coringa", "o Papai Noel (em dezembro)" };
     if (m <= MOL_NENHUMA || m >= MOL_N) { snprintf(s, (size_t)n, "A moldura de sempre"); return; }
-    snprintf(s, (size_t)n, "Vença %s no Nível %d levando todas as rodadas: sem perder nem empatar nenhuma", QUEM[m], N_NIVEIS);
+    snprintf(s, (size_t)n, "Vença %s no Nível %d sem perder nem empatar nenhuma rodada", QUEM[m], N_NIVEIS);
 }
 
 // ---- O desenho --------------------------------------------------------------

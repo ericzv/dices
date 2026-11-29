@@ -10626,6 +10626,35 @@ int main(void)
             int rato = 0;
             for (int e = 0; e < n_ev; e++) rato += ev[e].tipo == EV_ADESIVO && ev[e].ad == AD_RATOEIRA && ev[e].alvo_j == 1;
             CONFERE(d.est[0][1] == V_ANULADO && rato == 1, "Moldura: a Ratoeira vizinha fecha no Carrasco (%d, %d)", d.est[0][1], rato);
+            // Duas Cascas vizinhas da Moldura contam duas (carimbadas, quatro).
+            ZERA_COLS();
+            ad_cola(&J[0].col[1], 3, AD_MOLDURA); ad_cola(&J[0].col[1], 2, AD_CASCA); ad_cola(&J[0].col[1], 4, AD_CASCA);
+            limpa(); joga_ad(0, 0, 5); joga_ad(0, 1, 3);
+            CONFERE(cascas_de(0) == 2 && casca_dado(0, 0) == 1 && casca_dado(0, 1) == 1 && casca_dado(0, 2) == -1,
+                    "Moldura: duas Cascas vizinhas contam duas (%d)", cascas_de(0));
+            ad_cola(&J[0].col[0], 5, AD_CARIMBO);
+            limpa(); joga_ad(0, 0, 5); joga_ad(0, 1, 3);
+            CONFERE(cascas_de(0) == 4, "Moldura carimbada: duas Cascas vizinhas contam quatro (%d)", cascas_de(0));
+            // Duas Ratoeiras vizinhas: a armadilha fecha uma vez, as duas pagam o
+            // queijo e as duas contam como adesivo que agiu.
+            int ag1, se1;
+            ZERA_COLS();
+            ad_cola(&J[0].col[1], 3, AD_MOLDURA); ad_cola(&J[0].col[1], 2, AD_RATOEIRA);
+            limpa(); joga_ad(0, 0, 1); joga_ad(0, 1, 3); joga(1, D_CARRASCO, 4);
+            d = fim();
+            ag1 = d.ad_agiram[0]; se1 = d.semente[0];
+            rato = 0;
+            for (int e = 0; e < n_ev; e++) rato += ev[e].tipo == EV_ADESIVO && ev[e].ad == AD_RATOEIRA && ev[e].alvo_j == 1;
+            CONFERE(d.est[0][1] == V_ANULADO && rato == 1, "uma Ratoeira vizinha: o Carrasco derruba e ela fecha (%d, %d)", d.est[0][1], rato);
+            ZERA_COLS();
+            ad_cola(&J[0].col[1], 3, AD_MOLDURA); ad_cola(&J[0].col[1], 2, AD_RATOEIRA); ad_cola(&J[0].col[1], 4, AD_RATOEIRA);
+            limpa(); joga_ad(0, 0, 1); joga_ad(0, 1, 3); joga(1, D_CARRASCO, 4);
+            d = fim();
+            rato = 0;
+            for (int e = 0; e < n_ev; e++) rato += ev[e].tipo == EV_ADESIVO && ev[e].ad == AD_RATOEIRA && ev[e].alvo_j == 1;
+            CONFERE(rato == 1 && d.ad_agiram[0] == ag1 + 1 && d.semente[0] == se1 + RATOEIRA_PONTOS,
+                        "duas Ratoeiras vizinhas: fecha uma vez (%d), as duas contam (%d, uma: %d) e pagam (%d, uma: %d)",
+                        rato, d.ad_agiram[0], ag1, d.semente[0], se1);
             ZERA_COLS();
 #undef ZERA_COLS
             limpa();

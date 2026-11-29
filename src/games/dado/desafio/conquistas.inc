@@ -1,5 +1,6 @@
 // ---------------------------------------------------------------------------
-// Conquistas: alguns dados, amuletos e adesivos abrem por um feito no
+// Conquistas: alguns dados, amuletos e adesivos (e uma bolsa, o Saco de Lixo,
+// pela Epidemia) abrem por um feito no
 // Desafiante, e nao por um chefe (como as bolsas). O item de uma conquista
 // abre so por ela; os outros continuam com os chefes. O feito de uma vez
 // grava na hora; os contadores (os que somam de run em run) somam no fim de
@@ -8,7 +9,7 @@
 // partida, o card do item (novidades.inc). Na Colecao, o item fechado mostra
 // como abre e, nos que somam, quanto falta.
 // ---------------------------------------------------------------------------
-enum { CQK_DADO, CQK_AMULETO, CQK_ADESIVO };
+enum { CQK_DADO, CQK_AMULETO, CQK_ADESIVO, CQK_BOLSA };
 enum {
     // A primeira leva: maos de dados faceis, habilidade, bolsa, acumulo e o 1-1-1-1.
     CQ_JACKPOT, CQ_DOMINO, CQ_PRISMA, CQ_DESAFIANTE, CQ_FENIX, CQ_COLECIONADOR, CQ_MOSAICO,
@@ -28,16 +29,19 @@ enum {
     // A da v1.26: a terceira run, as derrotas para chefe e a vitoria com pouco.
     // (So no fim: o bit de cada uma e a posicao dela, guardada no perfil.)
     CQ_BUMERANGUE, CQ_FURIA, CQ_MOEDA_SORTE,
+    // A Epidemia: abre uma bolsa, o Saco de Lixo (bolsas.inc), e tem nome dela.
+    CQ_EPIDEMIA,
     CQ_N };
 #define CQ_V126 CQ_BUMERANGUE                    // as conquistas a partir da v1.26
 _Static_assert(CQ_N <= 64, "as conquistas cabem nos 64 bits do perfil");
 
 typedef struct {
-    uint8_t k, item;                     // CQK_* e o dado, o amuleto ou o adesivo que ela abre
+    uint8_t k, item;                     // CQK_* e o dado, o amuleto, o adesivo ou a bolsa que ela abre
     uint16_t alvo;                       // o contador: o total (0: um feito so)
     bool secreta;                        // na Colecao, fechada: "Conquista secreta", sem o texto
     const char *texto;                   // como abre (com a primeira letra maiuscula e sem ponto)
     const char *dica;                    // a secreta: o que a Colecao mostra no lugar (NULL: nada)
+    const char *nome;                    // o nome dela (NULL: o do item que ela abre)
 } conquista_t;
 
 // Os limiares, faceis de mudar.
@@ -126,6 +130,7 @@ static const conquista_t CONQ[CQ_N] = {
     [CQ_BUMERANGUE]   = { CQK_DADO, D_BUMERANGUE, CQ_BUMERANGUE_RUNS, false, "Comece a sua 3ª run", NULL },
     [CQ_FURIA]        = { CQK_DADO, D_FURIA, CQ_FURIA_DERROTAS, false, "Perca para um chefe 5 vezes, somando as suas runs", NULL },
     [CQ_MOEDA_SORTE]  = { CQK_DADO, D_SORTE, 0, false, "Lance seus dados e vença uma rodada fazendo 3 pontos ou menos", NULL },
+    [CQ_EPIDEMIA]     = { CQK_BOLSA, B_LIXO, 0, false, "Tenha adesivo em todos os lados de todos os dados da bolsa", NULL, "Epidemia" },
 };
 
 // Os encontros: vencer o oponente, de run em run, abre o dado dele. Ele
@@ -142,6 +147,9 @@ static const struct { uint8_t perso, cq; } ENCONTRO[CQ_ENCONTROS] = {
     { PERSO_BANQUEIRA, CQ_AGIOTA }, { PERSO_MONGE, CQ_MISERICORDIOSO }, { PERSO_ILUSIONISTA, CQ_OCULTO } };
 _Static_assert(sizeof ((perfil_t *)0)->cq_encontro == CQ_ENCONTROS, "um contador por encontro");
 
+static const char *bolsa_nome(int b);    // bolsas.inc
+static void ficha_bolsa(int cx, int cy, int r, int b, float sobe, float giro, bool foco, bool fechada,
+                        float sx, float t_ic, float t_cad);
 // ---- Quem e de conquista ------------------------------------------------------
 static int cq_do(int k, int item)
 {
@@ -151,6 +159,7 @@ static int cq_do(int k, int item)
 static int cq_do_dado(int t)     { return cq_do(CQK_DADO, t); }
 static int cq_do_amuleto(int a)  { return cq_do(CQK_AMULETO, a); }
 static int cq_do_adesivo(int a)  { return cq_do(CQK_ADESIVO, a); }
+static int cq_da_bolsa(int b)    { return cq_do(CQK_BOLSA, b); }
 static bool cq_aberta_de(const perfil_t *p, int c) { return c >= 0 && c < CQ_N && (p->conq >> c & 1); }
 static bool cq_aberta(int c) { return cq_aberta_de(perfil(), c); }
 static int cq_encontro(int perso)
@@ -186,10 +195,12 @@ static int cq_conta_de(const perfil_t *p, int c)
 }
 static int cq_conta(int c) { return cq_conta_de(perfil(), c); }
 
-// O nome do item, para os avisos e a lista.
+// O nome do item (ou o dela, se tem um), para os avisos e a lista.
 static const char *cq_nome(int c)
 {
+    if (CONQ[c].nome) return CONQ[c].nome;
     switch (CONQ[c].k) {
+    case CQK_BOLSA:   return bolsa_nome(CONQ[c].item);
     case CQK_AMULETO: return AMULETO[CONQ[c].item].nome;
     case CQK_ADESIVO: return ADESIVO[CONQ[c].item].nome;
     default:          return TIPO[CONQ[c].item].nome;
@@ -202,6 +213,7 @@ static bool cq_abria_antes(const perfil_t *p, int c)
 {
     int it = CONQ[c].item;
     switch (CONQ[c].k) {
+    case CQK_BOLSA:   return false;              // nenhuma bolsa abria por chefe
     case CQK_AMULETO: return chefe_abriu_de(p, NIVEL_AMULETO_ANTES[it] - 1, CH_DONA);
     case CQK_ADESIVO: return chefe_abriu_de(p, ADESIVO[it].nivel - 1, CH_CRUPIE);   // o nivel de antes
     default:          return nivel_antes(it) > 0 && chefe_abriu_de(p, nivel_antes(it) - 1, chefe_antes(it));
@@ -215,6 +227,17 @@ static void cq_converte(perfil_t *p)
 static void cq_converte_novas(perfil_t *p)
 {
     for (int c = CQ_V126; c < CQ_N; c++) if (cq_abria_antes(p, c)) p->conq |= (uint64_t)1 << c;
+}
+
+// O perfil que passou por um jogo mais velho (perfis_le_de): ele regrava o
+// arquivo sem os bits das bolsas que nao conhece. A bolsa de conquista volta
+// pela conquista dela (que ele nao apaga), e a "ja vista na escolha", pela
+// reserva (molduras.inc).
+static void perfil_restaura(perfil_t *p)
+{
+    for (int c = 0; c < CQ_N; c++)
+        if (CONQ[c].k == CQK_BOLSA && cq_aberta_de(p, c)) p->bolsas |= (uint32_t)1 << CONQ[c].item;
+    if (p->cq_reserva[2] & RES_LIXO_VISTA) p->bolsas_vistas |= (uint32_t)1 << B_LIXO;
 }
 
 // A medalha de latao: o sinal de conquista (na Colecao e, no mapa, sobre a
@@ -241,10 +264,14 @@ static int     n_cq_rod;
 static uint8_t cq_brilho;                // os seus dados que contaram nesta rodada
 static bool    cq_em_rodada;             // a mesa esta numa rodada do Desafiante
 static int bolsa_nova;
+// As molduras de retrato (molduras.inc) entram na mesma fila de avisos, com
+// o numero MOL_AVISO + a moldura; o card de cada uma espera em mol_cards.
+#define MOL_AVISO 200
+static uint8_t mol_cards;                // bit m: a moldura m espera a proxima tela de novidades
 
 // Uma run nova (ou retomada) comeca sem avisos nem cards de antes: os de
 // outra run, ou de outro perfil, ja foram vistos ou estao na Colecao.
-static void cq_esquece(void) { n_cq_avisos = n_cq_cards = n_cq_rod = 0; t_cq_aviso = 0; cq_brilho = 0; cq_em_rodada = false; }
+static void cq_esquece(void) { n_cq_avisos = n_cq_cards = n_cq_rod = 0; t_cq_aviso = 0; cq_brilho = 0; cq_em_rodada = false; mol_cards = 0; }
 static bool cq_vale(void) { return modo == M_DESAFIO && perfil_atual >= 0 && perfis[perfil_atual].nome[0]; }
 
 // O motivo: cada conquista que abre guarda o que aconteceu de fato, com os
@@ -264,6 +291,7 @@ static void cq_abre_m(int c, uint8_t dados, const char *fmt, ...)
     }
     cq_dados_de[c] = dados;
     perfis[perfil_atual].conq |= (uint64_t)1 << c;
+    if (CONQ[c].k == CQK_BOLSA) perfis[perfil_atual].bolsas |= (uint32_t)1 << CONQ[c].item;   // a bolsa dela abre junto
     perfis_salva();
     if (n_cq_avisos < CQ_FILA) cq_avisos[n_cq_avisos++] = (uint8_t)c;
     if (n_cq_cards < CQ_FILA) cq_cards[n_cq_cards++] = (uint8_t)c;
@@ -273,6 +301,20 @@ static void cq_abre_m(int c, uint8_t dados, const char *fmt, ...)
 }
 
 static inline void cq_abre(int c) { cq_abre_m(c, 0, NULL); }   // sem motivo (os testes)
+
+// A moldura m foi ganha agora: fica no perfil, o aviso desce e o card espera.
+static void moldura_ganha(int m)
+{
+    if (!cq_vale() || m <= MOL_NENHUMA || m >= MOL_N || moldura_ganha_de(&perfis[perfil_atual], m)) return;
+    perfis[perfil_atual].cq_reserva[0] |= (uint8_t)(1u << (m - 1));
+    perfis_salva();
+    if (n_cq_avisos < CQ_FILA) cq_avisos[n_cq_avisos++] = (uint8_t)(MOL_AVISO + m);
+    mol_cards |= (uint8_t)(1u << m);
+    if (n_cq_avisos == 1) { t_cq_aviso = 0; som_toca(SOM_NOVIDADE); }
+    char como[160];
+    moldura_como(m, como, sizeof como);
+    reg_conquista(NOME_MOLDURA[m], como, "");
+}
 
 // A rodada: comeca limpa (nova_rodada) e, montada a mesa, passa a juntar as
 // que abrem nela; a partida que acaba nao conta (as da partida tem o card).
@@ -284,7 +326,7 @@ static uint8_t cq_brilho_agora(void)
 {
     if (!cq_em_rodada || modo != M_DESAFIO) return 0;
     if (fase == F_RESULTADO) return cq_brilho;
-    return n_cq_avisos && bolsa_nova < 0 ? cq_dados_de[cq_avisos[0]] : 0;
+    return n_cq_avisos && bolsa_nova < 0 && cq_avisos[0] < CQ_N ? cq_dados_de[cq_avisos[0]] : 0;
 }
 
 // O passo do aviso (bolsas_passo): espera o da bolsa nova descer primeiro.
@@ -307,6 +349,7 @@ static void cq_icone(int c, int cx, int cy, int r)
 {
     int it = CONQ[c].item;
     switch (CONQ[c].k) {
+    case CQK_BOLSA:   ficha_bolsa(cx, cy, r + 3, it, 0, t_relogio * 2, false, false, 1, t_relogio, -1); break;
     case CQK_AMULETO: desenha_amuleto(cx, cy, r, it, false); break;
     case CQK_ADESIVO: ad_solto_d(cx, cy, it, r >= 10 ? 2 : 1, 0); break;
     default:          desenha_dado((float)cx, (float)cy, (float)r, it, 0, 0, 0, 0, false); break;
@@ -315,7 +358,8 @@ static void cq_icone(int c, int cx, int cy, int r)
 
 // O aviso que desce do alto: "Conquista! Jackpot", com o desenho do item,
 // o que aconteceu ("3-3-3 na sua sequência") e o que se ganhou.
-static const char *const CQ_TIPO_NOVO[3] = { "um dado novo na Coleção", "um amuleto novo na Coleção", "um adesivo novo na Coleção" };
+static const char *const CQ_TIPO_NOVO[4] = { "um dado novo na Coleção", "um amuleto novo na Coleção", "um adesivo novo na Coleção",
+                                             "uma bolsa nova para começar a run" };
 static void cq_aviso_desenha(void)
 {
     if (!n_cq_avisos || bolsa_nova >= 0 || modo != M_DESAFIO || cq_cartao_visivel()) return;   // (o cartao do fim da rodada ja mostra)
@@ -323,6 +367,19 @@ static void cq_aviso_desenha(void)
     float t = t_cq_aviso;
     float q = t < 0.35f ? sai_mola(t / 0.35f) : t > CQ_AVISO_T - 0.3f ? (CQ_AVISO_T - t) / 0.3f : 1;
     char s[80];
+    if (c >= MOL_AVISO) {                         // uma moldura de retrato: o retrato nela, o nome e onde se escolhe
+        int m = c - MOL_AVISO;
+        const char *onde = "escolha no estilo, na tela dos perfis";
+        snprintf(s, sizeof s, "Nova! %s", NOME_MOLDURA[m]);
+        int wn = gfx_largura(s, 1), wo = gfx_largura(onde, GFX_FINO);
+        int w = (wn > wo ? wn : wo) + 64, h = 42, x, y;
+        aviso_alto_lugar(w, h, q, &x, &y);
+        ui_cartao_aceso(x, y, w, h, true, COR_MOLDURA[m]);
+        moldura_amostra(m, x + 22, y + h / 2, 1, perfil()->avatar, false);
+        txt(x + 44, y + 4, s, C_OURO, true);
+        gfx_texto(x + 44, y + 18, onde, C_MARFIM_S, GFX_FINO, false);
+        return;
+    }
     snprintf(s, sizeof s, "Conquista! %s", cq_nome(c));
     const char *mot = cq_motivo[c], *sub = CQ_TIPO_NOVO[CONQ[c].k];
     int ws = gfx_largura(s, 1), wb = gfx_largura(sub, GFX_FINO), wm = mot[0] ? gfx_largura(mot, 1) : 0;
@@ -394,13 +451,14 @@ static bool cq_rola(int t)
 
 // A partida: o que se conta ate o fim dela (cq_partida_fim soma no perfil).
 static int  cq_min_fichas, cq_seguidas, cq_rod_partida, cq_cheias_partida;
+static int  cq_venc_partida;             // as rodadas que voce levou (a moldura do chefe: todas)
 static bool cq_por1_v, cq_por1_p, cq_viuva_partida, cq_atras_ultima;
 static int  cq_por1[4];                  // os placares: a vitoria por 1 (seu, dele) e a derrota por 1 (o motivo do Sorte/Reves)
 static int  cq_compras_loja;            // o que ja se comprou nesta loja (Cartola)
 static void cq_partida_comeca(void)
 {
     cq_min_fichas = 1 << 20;
-    cq_seguidas = cq_rod_partida = cq_cheias_partida = 0;
+    cq_seguidas = cq_rod_partida = cq_cheias_partida = cq_venc_partida = 0;
     cq_por1_v = cq_por1_p = cq_viuva_partida = cq_atras_ultima = false;
 }
 
@@ -551,6 +609,7 @@ static void cq_rodada(int w, int pote_levado, bool correu)
     }
     // O que a partida guarda para o fim.
     cq_rod_partida++;
+    if (venci) cq_venc_partida++;                // (o empate e a rodada de que voce correu nao contam)
     if (val >= FILA_NORMAL) cq_cheias_partida++;
     if (J[0].fichas < cq_min_fichas) cq_min_fichas = J[0].fichas;
     cq_atras_ultima = fichas_ini[0] < fichas_ini[1];
@@ -559,6 +618,12 @@ static void cq_rodada(int w, int pote_levado, bool correu)
 // A pedra negativa se partiu na sua mao: o Dado Misterioso (partida.inc).
 static void cq_misterioso(void) { cq_abre_m(CQ_MISTERIOSO, 0, "jogou um Quebrado de número negativo"); }
 
+// A partida que da a moldura do chefe: no ultimo nivel, com todas as rodadas
+// jogadas vencidas (e pelo menos uma).
+static bool moldura_limpa(int dificuldade, int rodadas, int vencidas)
+{
+    return dificuldade >= N_NIVEIS && rodadas > 0 && vencidas == rodadas;
+}
 // O fim da partida (des_resultado): os feitos de partida e os contadores.
 static void cq_partida_fim(const no_t *no, bool venceu)
 {
@@ -584,6 +649,9 @@ static void cq_partida_fim(const no_t *no, bool venceu)
         if (J[0].perdidas >= CQ_RANCOR_PERDAS) cq_abre_m(CQ_RANCOR, 0, "perdeu %d rodadas e venceu a partida", J[0].perdidas);
         if (chefe && cq_rod_partida <= CQ_BOLSO_RODADAS) cq_abre_m(CQ_RELOGIO_BOLSO, 0, "venceu %s em %d rodadas", quem, cq_rod_partida);
         if (chefe && cq_atras_ultima) cq_abre_m(CQ_RELOGIO, 0, "venceu %s: estava atrás antes da última rodada", quem);
+        // A moldura de retrato do chefe: no ultimo nivel, levando todas as
+        // rodadas da partida (nenhuma perdida, nenhuma empatada).
+        if (chefe && moldura_limpa(run.dificuldade, cq_rod_partida, cq_venc_partida)) moldura_ganha(moldura_do_chefe(c, no->perso));
     }
     for (int k = 0; k < CQ_N; k++)               // os contadores que fecharam
         if (CONQ[k].alvo && cq_conta_de(p, k) >= CONQ[k].alvo)
@@ -591,6 +659,18 @@ static void cq_partida_fim(const no_t *no, bool venceu)
     perfis_salva();
 }
 
+// A Epidemia: todos os lados de todos os dados com adesivo (qualquer um). So
+// contam os lados que levam adesivo: o Quebrado, so o do numero gravado.
+static bool bolsa_toda_adesivada(const peca_t *col, int n)
+{
+    int ad = 0;
+    for (int i = 0; i < n; i++) {
+        if (cosmo_oculto(col[i].tipo)) continue;         // (nao leva adesivo: so existe dentro da partida)
+        if (ad_livres(&col[i]) > 0) return false;
+        ad += ad_quantos(&col[i]);
+    }
+    return n > 0 && ad > 0;
+}
 // A bolsa e as moedas, a qualquer hora (bolsas_confere).
 static void cq_confere(void)
 {
@@ -614,6 +694,8 @@ static void cq_confere(void)
     if (max_um >= CQ_ADESIVADO_AD) cq_abre_m(CQ_ADESIVADO, 0, "um dado seu com %d adesivos", max_um);
     for (int a = AD_NADA + 1; a < AD_N; a++)
         if (em[a] >= CQ_INFECTADO_DADOS) { cq_abre_m(CQ_INFECTADO, 0, "%s em %d dados da bolsa", ADESIVO[a].nome, em[a]); break; }
+    if (bolsa_toda_adesivada(run.col, run.n_col))
+        cq_abre_m(CQ_EPIDEMIA, 0, "%d adesivos: todos os lados dos seus %d dados", ad, run.n_col);
     if (run.moedas >= CQ_DOURADO_MOEDAS) cq_abre_m(CQ_DOURADO, 0, "juntou %d moedas", (int)run.moedas);
     if (run.gasto >= CQ_CUPOM_GASTO) cq_abre_m(CQ_CUPOM, 0, "gastou %d moedas nesta run", run.gasto);
 }

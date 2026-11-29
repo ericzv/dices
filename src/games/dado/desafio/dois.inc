@@ -138,7 +138,7 @@ static void desenha_dois(void)
         int p = op[i], x = x0 + i * (w + vao), esc = 3, rx = x + (w - RT_W * esc) / 2, ry = y + 14;
         bool livre = dois_livre(p), cur = i == dois_cur && livre;
         ui_cartao(x, y, w, h, cur, 0);
-        moldura_retrato(rx, ry, esc, p < 0 ? -1 : perfis[p].avatar, t_fase + i * 2.1f, cur);
+        moldura_retrato(rx, ry, esc, p < 0 ? -1 : perfis[p].avatar, t_fase + i * 2.1f, cur, moldura_de(p));
         nome_no_cartao(x + w / 2, ry + RT_H * esc + 8, p < 0 ? "VISITANTE" : perfis[p].nome, cur ? C_OURO : C_MARFIM, w - 10);
         if (!livre) acinzenta(x + 2, y + 2, w - 4, h - 4, 70);
         else zona_clique(x, y, w, h, &dois_cur, i, KEY_ENTER);
@@ -158,6 +158,7 @@ static void desenha_dois(void)
         gfx_rect(px, py, RT_W, RT_H, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
         if (p >= 0) retrato(px, py, 1, RETRATO_AVATAR + perfis[p].avatar, 0, false, 0, RT_H);
         else if (p == -1) silhueta_visitante(px, py, 1);
+        moldura_fio(moldura_de(p), px - 1, py - 1, RT_W + 2, RT_H + 2);   // a moldura do perfil, num fio
         snprintf(s, sizeof s, "JOGADOR %d", j + 1);
         gfx_texto(x + 40, ly + 3, s, COR[j], 1, true);
         const char *nome = p >= 0 ? perfis[p].nome : p == -2 ? "espera a vez" : so_visita ? (j ? "VISITANTE 2" : "VISITANTE 1") : "VISITANTE";

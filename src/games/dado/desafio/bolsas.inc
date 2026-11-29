@@ -83,11 +83,18 @@ static const bolsa_t BOLSA[B_N] = {
     [B_PRESENTE] = { "Sacola de Presente", "Cada chefe vencido deixa também um dado raro ou especial.", "A run começa sem amuleto.", "",
                      "Tenha 3 dados raros na bolsa ao mesmo tempo.", RGB(150, 112, 160),
                      { X6(D_D6), X4(D_D4), D_D2, D_D2, X3(D_PRESENTE), 0xFF } },
+    // A da conquista Epidemia (conquistas.inc): os dados do Saco de Pano, cada
+    // um ja com um Infectado num lado sorteado (bolsa_monta_run).
+    [B_LIXO]     = { "Saco de Lixo", "Cada dado começa com um adesivo Infectado num lado.",
+                     "As lojas não vendem adesivos nem pacotes de adesivos, só dados e pacotes de dados.", "",
+                     "Conquista Epidemia: tenha adesivo em todos os lados de todos os dados da bolsa.", RGB(122, 134, 62),
+                     { X6(D_D6), X4(D_D4), D_D2, D_D2, D_D8, 0xFF } },
 };
 #undef X6
 #undef X4
 #undef X3
 
+static const char *bolsa_nome(int b) { return BOLSA[b >= 0 && b < B_N ? b : B_PANO].nome; }
 static int bolsa_n_dados(int b)
 {
     int n = 0;
@@ -114,11 +121,13 @@ static int   bolsa_nova = -1;            // a que acabou de abrir: o aviso desce
 static float t_bolsa_nova;
 
 // Aberta para o perfil? O Copo e os Fosforos abrem tambem pelo que ja foi
-// vencido antes delas existirem.
+// vencido antes delas existirem; o Saco de Lixo, pela conquista dele (o bit
+// da bolsa um jogo mais velho apaga; o da conquista, nao).
 static bool bolsa_aberta(int b)
 {
     const perfil_t *p = perfil();
     if (b == B_PANO || (p->bolsas >> b & 1)) return true;
+    if (cq_da_bolsa(b) >= 0) return cq_aberta_de(p, cq_da_bolsa(b));
     if (b == B_COPO) return p->marcos & 1;             // o Crupie ja caiu
     if (b == B_FOSFORO)
         for (int d = 0; d <= N_NIVEIS; d++) if (p->venceu[d]) return true;
@@ -127,7 +136,7 @@ static bool bolsa_aberta(int b)
 
 static void abre_bolsa(int b)
 {
-    if (perfil_atual < 0 || b <= B_PANO || b >= B_N || bolsa_aberta(b)) return;
+    if (perfil_atual < 0 || b <= B_PANO || b >= B_N || bolsa_aberta(b) || cq_da_bolsa(b) >= 0) return;   // (a de conquista abre por ela: cq_abre_m)
     perfis[perfil_atual].bolsas |= (uint32_t)1 << b;
     perfis_salva();
     bolsa_nova = b;
@@ -173,6 +182,14 @@ static void bolsa_monta_run(int b)
         if (p.tipo == D_ADESIVADO) adesiva(&p, rola_r, true);   // o da Lata: ja com os 3 adesivos, dos abertos
         run.col[run.n_col++] = p;
     }
+    if (b == B_LIXO) {                           // o Saco de Lixo: um Infectado em cada dado, num lado sorteado pela semente da run
+        rs = run.semente ^ 0x11C0B01Au;
+        rnd_r();
+        for (int i = 0; i < run.n_col; i++) {
+            int t = run.col[i].tipo;
+            ad_cola(&run.col[i], ad_lado_min(t) + sorte_r(ad_n_lados(t)), AD_INFECTADO);
+        }
+    }
 }
 
 // Os dados de base de toda bolsa (D6, D4 e as moedas); o resto - o D8 e os
@@ -205,7 +222,8 @@ static void porco_quebra(void)
 // balanca, o lapis escreve, o bau brilha, o fogo do fosforo tremula, a nota
 // afunda na carteira, a alca da caixa de ferramentas balanca, a tampa do
 // papelao bate, as folhas da feira balancam, a maleta entreabre com a luz do
-// ouro e o papel de seda do presente tremula.
+// ouro, o papel de seda do presente tremula e, no saco de lixo, a mosca voa
+// em volta e a gosma pisca.
 typedef struct { const char *chaves; uint16_t cores[14]; const char *m[16]; } icone_bolsa_t;
 static const icone_bolsa_t ICONE_BOLSA[B_N] = {
     [B_PANO] = { "KlmdGge", { RGB(36, 22, 16), RGB(186, 132, 80), RGB(150, 98, 54), RGB(116, 72, 38), RGB(228, 194, 106), RGB(150, 122, 62), RGB(78, 46, 30) },
@@ -334,6 +352,15 @@ static const icone_bolsa_t ICONE_BOLSA[B_N] = {
               ".KpPPPPYYPPPPdK.", ".KpPPPPyyPPPPdK.",
               ".KpPPPPPPPPPPdK.", ".KdddddddddddDK.",
               "..KKKKKKKKKKKK..", "................" } },
+    [B_LIXO] = { "KGgdwYSsf", { RGB(36, 22, 16), RGB(104, 112, 124), RGB(62, 56, 50), RGB(36, 32, 29), RGB(184, 194, 208), RGB(228, 194, 106), RGB(130, 204, 112), RGB(88, 152, 84), RGB(36, 22, 16) },
+              { "......K..K......", ".....KgKKgK..f..",
+              ".....KGggdK.f...", "......KGdK......",
+              ".....KYYYYK.....", "....KGggggdK....",
+              "...KGGgggggdK...", "..KGwGggggggdK..",
+              "..KGwgggggSgdK..", ".KGGggggggSsddK.",
+              ".KGwgggggggsddK.", ".KGgggSggggdddK.",
+              ".KGgggSsgggdddK.", ".KggggsggggddK..",
+              "..KdddddddddK...", "...KKKKKKKKK...." } },
 };
 
 // O jeito de cada um se mexer, pixel a pixel: o deslocamento, a cor e se
@@ -423,6 +450,10 @@ static void ic_anima(int b, int x, int y, char c, float t, int est, int *dx, int
     case B_PRESENTE:                                      // o papel de seda tremula
         if (y <= 4 && (c == 'W' || c == 'w' || c == 'R' || c == 'r')) *dx = (int)lroundf(sinf(t * 5 + y * 1.3f) * 0.8f);
         if ((c == 'Y' || c == 'y') && fmodf(t, 2.4f) < 0.15f) *cor = RGB(252, 248, 236);   // o laco brilha
+        break;
+    case B_LIXO:                                          // a mosca voa em volta do no; a gosma pisca
+        if (c == 'f') { *dx = (int)lroundf(sinf(t * 5.2f + x) * 1.6f); *dy = (int)lroundf(cosf(t * 3.7f + x) * 1.2f); }
+        if (c == 'S' && fmodf(t + y * 0.21f, 1.9f) < 0.2f) *cor = RGB(196, 236, 160);
         break;
     }
 }

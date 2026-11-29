@@ -123,7 +123,7 @@ static void passeio(void)
     // As conquistas: quase todas feitas (os avisos nao entram nas fotos); umas
     // fechadas e uns contadores no meio, para a aba Conquistas no fim.
     perfis[0].conq = ~0ull & ~(1ull << CQ_AGNUS | 1ull << CQ_MISTERIOSO | 1ull << CQ_GATUNO | 1ull << CQ_CAMALEAO
-                               | 1ull << CQ_AMPULHETA | 1ull << CQ_FIGURINHA | 1ull << CQ_JACKPOT);
+                               | 1ull << CQ_AMPULHETA | 1ull << CQ_FIGURINHA | 1ull << CQ_JACKPOT | 1ull << CQ_EPIDEMIA);
     perfis[0].cq_encontro[2] = 2; perfis[0].cq_rodadas = 120; perfis[0].cq_colados = 7; perfis[0].cq_oponentes = 0x5A5;
 
     fase = F_ABERTURA; menu_tela = MT_PRINCIPAL; t_fase = 0; menu_cur = 0; passa(150); tela("menu");

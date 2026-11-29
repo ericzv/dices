@@ -703,12 +703,14 @@ static void campea_retrato(int cx, int y, int perso, bool voce, bool coringa)
     ui_rampa(voce ? C_LATAO : coringa ? C_REAL : C_OURO, false, r);
     ui_sombra(x - 3, y - 3, w + 6, h + 6);
     ui_contorno(x - 3, y - 3, w + 6, h + 6, C_BARRA);
-    ui_aro(x - 2, y - 2, w + 4, h + 4, 2, r, UI_VIVO);
+    int mol = voce ? moldura_atual() : MOL_NENHUMA;   // a moldura que o perfil escolheu
+    if (!mol) ui_aro(x - 2, y - 2, w + 4, h + 4, 2, r, UI_VIVO);
     gfx_rect(x, y, w, h, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
     retrato_ex = voce ? EX_ALEGRE : perso == PERSO_CORINGA ? EX_PREOCUPADA : EX_SURPRESA;   // (o Barao: o monoculo caido)
     retrato_vencido = !voce;
     retrato(x, y, esc, perso, t_fase + perso * 1.3f, false, 0, RT_H);
     retrato_ex = -1; retrato_vencido = false;
+    if (mol) moldura_aro(mol, x - 2, y - 2, w + 4, h + 4, false);
     if (voce) {                                       // a taca, no canto de baixo da moldura
         int tx = x + w - 4, ty = y + h - 12;
         gfx_rect(tx - 6, ty - 1, 13, 9, C_BARRA); gfx_rect(tx - 2, ty + 8, 5, 4, C_BARRA); gfx_rect(tx - 4, ty + 11, 9, 4, C_BARRA);

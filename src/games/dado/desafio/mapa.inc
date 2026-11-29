@@ -116,8 +116,10 @@ static int n_vitrine(void)
     int n = (run.dois_adesivos ? 1 : 2) + ((run_amuletos() >> A_CARTOLA & 1) ? 1 : 0) - (run.bolsa == B_LATA);
     return n < 0 ? 0 : n > VITRINE_MAX ? VITRINE_MAX : n;
 }
-// Os adesivos a venda: 1, ou 2 na loja de dois adesivos; a Caixa de Papelao, nenhum.
-static int n_adesivos_loja(void) { return run.bolsa == B_PAPELAO ? 0 : run.dois_adesivos ? 2 : 1; }
+// Os adesivos a venda: 1, ou 2 na loja de dois adesivos; a Caixa de Papelao
+// e o Saco de Lixo, nenhum.
+static bool sem_adesivo_avulso(void) { return run.bolsa == B_PAPELAO || run.bolsa == B_LIXO; }
+static int n_adesivos_loja(void) { return sem_adesivo_avulso() ? 0 : run.dois_adesivos ? 2 : 1; }
 // O pacote a venda: 1; a Sacola de Feira, nenhum (nem o cartao).
 static int n_pacote_loja(void) { return run.bolsa == B_FEIRA ? 0 : 1; }
 static int ad_loja(int k) { return k == 0 ? run.adesivo : k == 1 && run.dois_adesivos ? run.adesivo2 : AD_NADA; }
@@ -288,7 +290,8 @@ static void monta_pacote(void)
     int np = pac_n_base();
     // Com uma Etiqueta na bolsa, ela vem como carta extra: as de sempre saem sem ela.
     int sem = tem_etiqueta_na_bolsa();
-    if (adesivos_abertos() - sem >= np && sorte_r(2)) {
+    // (O Saco de Lixo nao vende adesivo nenhum: o pacote e sempre de dados.)
+    if (run.bolsa != B_LIXO && adesivos_abertos() - sem >= np && sorte_r(2)) {
         run.pacote = PAC_ADESIVOS;
         uint8_t ja[PAC_MAX + 1];
         if (sem) ja[0] = AD_ETIQUETA;
@@ -352,7 +355,7 @@ static int sorteia_adesivo_loja(const uint8_t *fora, int n, bool so_novos)
 // Os adesivos desta loja: meio a meio, um ou dois (e entao 1 dado a menos).
 static void monta_adesivos(void)
 {
-    if (run.bolsa == B_PAPELAO) {                // a Caixa de Papelao: adesivo, so em pacote
+    if (sem_adesivo_avulso()) {                  // a Caixa de Papelao: adesivo, so em pacote; o Saco de Lixo: nenhum
         run.dois_adesivos = 0;
         run.adesivo = run.adesivo2 = AD_NADA;
         run.ad_vendido = run.ad_vendido2 = 0;

@@ -141,6 +141,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   | Sacola de Feira | trocar a loja é de graça uma vez por loja (depois, 1, 2, 3...); vem com a Fartura | as lojas não vendem pacotes | trocar a loja 3 vezes na mesma loja |
   | Maleta do Apostador | cada mesa vencida paga 2 moedas a mais; vem com o Jackpot, o Vidro, o Carrasco e o Trevo | cada partida começa com 45 fichas | levar um pote de 60 fichas ou mais |
   | Sacola de Presente | cada chefe vencido (que não fecha a run) deixa também um dado raro ou especial (o D20) na bolsa; vem com 3 Presentes | a run começa sem amuleto | ter 3 dados raros (ou lendários) na bolsa ao mesmo tempo |
+  | Saco de Lixo | os dados do Saco de Pano, cada um já com um adesivo Infectado num lado (sorteado pela semente da run) | as lojas não vendem adesivo avulso nem pacote de adesivos, só dados e pacotes de dados (os dados comprados vêm sem o Infectado) | a conquista **Epidemia**: ter adesivo em todos os lados de todos os dados da bolsa |
 
   A tela das bolsas é uma vitrine: a escolhida fica no meio, no tamanho cheio
   e com a cor, e duas de cada lado, menores e mais apagadas quanto mais longe;
@@ -426,6 +427,22 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   de led vermelho respirando devagar; no Natal, Lareira, tijolinho com a brasa
   respirando no ritmo do led, e Pinho com fita). Abrem andar a andar: cada andar tem o
   seu, aberto por quem fecha a run naquela dificuldade.
+  A quarta linha da tela é a **moldura do retrato**: "nenhuma" (a de latão,
+  de sempre) e as cinco dos chefes - a do Crupiê (feltro verde, filete de
+  latão e uma ficha em cada canto), a da Dona (veludo vinho, pérolas e
+  rosas), a do Barão (ouro, com a coroa e rubis), a do Coringa (arlequim
+  roxo e ouro, com guizos) e a do Papai Noel (bengala doce, neve e
+  azevinho). Cada uma se ganha vencendo o chefe dela no Nível 10 e levando
+  todas as rodadas da partida: nenhuma perdida, nenhuma empatada, nenhuma de
+  que você correu (a rodada de que o oponente corre é sua); a do Papai Noel,
+  só em dezembro, quando ele senta no lugar do Barão. Ganha, desce o aviso e
+  ela vem num card de novidade; a fechada aparece apagada, com o cadeado, e
+  diz como se ganha. A escolhida vai em volta do retrato do perfil onde ele
+  aparecer: na faixa da mesa (no Desafiante e com dois na mesma mesa), na
+  tela dos perfis, na foto da run campeã e na escolha dos dois jogadores. O
+  visitante e os oponentes ficam com a moldura de sempre. As molduras ganhas
+  e a escolhida ficam guardadas no perfil, no mesmo arquivo de antes ("PER9",
+  do mesmo tamanho): um jogo mais velho o abre e regrava sem perder nada.
   Os oponentes têm o material do nível deles (os chefes, obsidiana); os dados
   especiais têm um desenho só. Vencer a
   run abre a dificuldade seguinte (são 11: a Normal e 10 níveis, uma coisa
@@ -524,7 +541,8 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   Na coleção, o item de conquista tem a medalha e o texto do feito
   ("Conquista: ..."); os que se somam aos poucos mostram quanto falta
   (como "6 de 15"). A quarta aba da coleção, **Conquistas**, lista todas,
-  e as bolsas, com o que já abriu. Quatro são secretas (só aparecem como
+  e as bolsas, com o que já abriu (a Epidemia tem nome próprio e abre uma
+  bolsa, o Saco de Lixo: é uma linha só, a dela). Quatro são secretas (só aparecem como
   "Conquista secreta"; a do Dado Misterioso, o d20 que sai de uma pedra
   negativa partida, dá uma pista: "Por que você usaria esse dado?"). A
   rodada em que o oponente corre conta como vencida, para as conquistas e
@@ -588,6 +606,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   | Bumerangue | dado | Comece a sua 3ª run |
   | Fúria | dado | Perca para um chefe 5 vezes, somando as suas runs |
   | Moeda sorte | dado | Lance seus dados e vença uma rodada fazendo 3 pontos ou menos (vencer sem lançar, porque o oponente estourou antes, não conta) |
+  | Epidemia (o Saco de Lixo) | bolsa | Tenha adesivo em todos os lados de todos os dados da bolsa (qualquer adesivo; o Quebrado só conta o lado do número gravado) |
   | e quatro secretas | dado | - |
 
 ## 2 jogadores na mesma mesa: quem joga e de quem é a vez

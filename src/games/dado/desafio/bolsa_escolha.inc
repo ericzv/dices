@@ -110,6 +110,7 @@ static void bs_marca_vistas(void)
 {
     if (perfil_atual < 0 || !bs_novas) return;
     perfis[perfil_atual].bolsas_vistas |= bs_novas;
+    if (bs_novas >> B_LIXO & 1) perfis[perfil_atual].cq_reserva[2] |= RES_LIXO_VISTA;   // (um jogo mais velho apaga o bit de cima: fica tambem aqui)
     perfis_salva();
 }
 
@@ -539,6 +540,7 @@ static void desenha_bolsas(void)
             int wx = conta[g] > 1 ? gfx_largura("x0", GFX_FINO) + 2 : 0;
             int cx = poder ? x + (larg[g] - wx) / 2 : x + 12;
             peca_t p = tipos[g] == D_ADESIVADO ? adesivado_amostra() : (peca_t){ .tipo = (uint8_t)tipos[g], .fixo = (uint8_t)fixos[g] };
+            if (b == B_LIXO) ad_cola(&p, ad_lado_min(p.tipo), AD_INFECTADO);   // o Saco de Lixo: cada um com o Infectado dele
             float r = (poder ? 11 : 10) * (q < 1 ? sai_mola(q) : 1);
             peca_parada((float)cx, (float)dy, r, p, 0);
             if (fechada) ui_escurece(cx - 12, dy - 12, 25, 25, 120);

@@ -603,7 +603,7 @@ static void am_acende(int a) { am_brilho[a] = 1.2f; }
 // os dados de saida e uma regra que melhora uma coisa e piora outra. Sempre
 // no fim da lista: o numero de cada uma vai no salvamento.
 enum { B_PANO, B_COPO, B_LATA, B_PORCO, B_SEMENTES, B_LAPIS, B_BAU, B_FOSFORO,
-       B_CARTEIRA, B_FERRAMENTAS, B_PAPELAO, B_FEIRA, B_MALETA, B_PRESENTE, B_N };
+       B_CARTEIRA, B_FERRAMENTAS, B_PAPELAO, B_FEIRA, B_MALETA, B_PRESENTE, B_LIXO, B_N };
 #define B_MAX 32                         // o lugar das bolsas no perfil: as novas cabem sem mudar o salvamento
 typedef char bolsas_cabem[B_N <= B_MAX ? 1 : -1];
 #define BOLSAS_TODAS ((uint32_t)((1ull << B_N) - 1))   // os bits de todas as bolsas

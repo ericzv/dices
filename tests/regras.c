@@ -1736,6 +1736,8 @@ static void jt_alterna(void) { jt_cheia = !jt_cheia; }
 static int  jt_mesa_agora(void) { return jt_mesa; }
 static void jt_muda(int d) { jt_mesa += d; if (jt_mesa < 50) jt_mesa = 50; if (jt_mesa > 100) jt_mesa = 100; }
 
+// Os dados que ja vem da loja com adesivos deles (o Adesivado e a Colcha de Retalhos).
+static bool vem_adesivado(int t) { return t == D_ADESIVADO || t == D_MAIS_ADESIVADO || t == D_COLCHA; }
 int main(void)
 {
     natal_forcado = 0;                   // a epoca nao depende do dia em que o teste roda
@@ -4623,6 +4625,280 @@ int main(void)
         modo = modo_antes;
     }
 
+    // ---- A Epidemia e o Saco de Lixo; as molduras de retrato dos chefes ------
+    {
+        int modo_antes = modo;
+        salva_limpa_tudo();
+        memset(perfis, 0, sizeof perfis);
+        snprintf(perfis[0].nome, sizeof perfis[0].nome, "LIXO");
+        perfil_atual = 0; perfis_lidos = true;
+        modo = M_DESAFIO; des_dif = 0; des_bolsa = B_PANO;
+        des_nova_run();
+        // A conquista: todos os lados de todos os dados com adesivo. Falta um
+        // lado: nada. O Quebrado so leva adesivo no lado do numero gravado.
+        CONFERE(CONQ[CQ_EPIDEMIA].k == CQK_BOLSA && CONQ[CQ_EPIDEMIA].item == B_LIXO && cq_da_bolsa(B_LIXO) == CQ_EPIDEMIA
+                && !strcmp(cq_nome(CQ_EPIDEMIA), "Epidemia") && cq_da_bolsa(B_COPO) < 0, "a Epidemia abre o Saco de Lixo");
+        CONFERE(!bolsa_aberta(B_LIXO) && !cq_aberta(CQ_EPIDEMIA), "o Saco de Lixo comeca fechado");
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA), "a bolsa do comeco, sem adesivo: nada");
+        for (int i = 0; i < run.n_col; i++)
+            for (int l = ad_lado_min(run.col[i].tipo); l <= ad_lado_max(run.col[i].tipo); l++) ad_cola(&run.col[i], l, AD_CONFETE);
+        ad_cola(&run.col[run.n_col - 1], 1, AD_NADA);
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA) && !bolsa_aberta(B_LIXO), "falta um lado de um dado: nada");
+        abre_bolsa(B_LIXO);
+        CONFERE(!bolsa_aberta(B_LIXO), "o Saco de Lixo so abre pela conquista");
+        ad_cola(&run.col[run.n_col - 1], 1, AD_INFECTADO);
+        run.col[run.n_col++] = (peca_t){ .tipo = D_QUEBRADO, .fixo = 4 };
+        cq_confere();
+        CONFERE(!cq_aberta(CQ_EPIDEMIA), "o Quebrado sem adesivo no lado dele: nada");
+        ad_cola(&run.col[run.n_col - 1], 4, AD_BARRO);
+        n_cq_avisos = n_cq_cards = 0; bolsa_nova = -1;
+        cq_confere();
+        CONFERE(cq_aberta(CQ_EPIDEMIA) && bolsa_aberta(B_LIXO) && (perfis[0].bolsas >> B_LIXO & 1), "todos os lados: a Epidemia abre o Saco de Lixo");
+        {
+            int ep = 0;                                  // (a mesma bolsa abre outras conquistas de adesivo: a da Epidemia esta entre elas)
+            for (int i = 0; i < n_cq_avisos; i++) ep += cq_avisos[i] == CQ_EPIDEMIA;
+            for (int i = 0; i < n_cq_cards; i++) ep += cq_cards[i] == CQ_EPIDEMIA;
+            CONFERE(ep == 2 && bolsa_nova < 0 && cq_motivo[CQ_EPIDEMIA][0], "o aviso e o card da Epidemia (%d): %s", ep, cq_motivo[CQ_EPIDEMIA]);
+        }
+        nov_abre_conquistas(NOVD_LOJA);
+        {
+            int i = 0;
+            while (i < n_nov && nov[i].k != NV_BOLSA) i++;
+            CONFERE(fase == F_NOVIDADES && i < n_nov && nov[i].v == B_LIXO && nov[i].cq == CQ_EPIDEMIA + 1
+                    && !strcmp(nov_nome(i), "Saco de Lixo"), "o card: a bolsa (%d de %d)", i, n_nov);
+            nov_tudo(); nov_sel = i;
+            dado_desenha();                              // o card da bolsa desenha
+        }
+        // Na Colecao: a linha da Epidemia e a do Saco de Lixo (so uma vez).
+        {
+            int n = n_cat_conquistas(), lixo = 0;
+            for (int i = CQ_N; i < n; i++) lixo += lcq_bolsa(i) == B_LIXO;
+            CONFERE(n == CQ_N + B_N - 2 && !lixo && lcq_bolsa(CQ_N) == B_COPO && lcq_bolsa(n - 1) == B_PRESENTE
+                    && lcq_aberta(CQ_EPIDEMIA) && !strcmp(lcq_tipo(CQ_EPIDEMIA), "bolsa"), "a lista das conquistas: %d linhas", n);
+        }
+        // Um jogo mais velho apaga o bit da bolsa (e o de "ja vista"): a
+        // conquista (e a reserva) trazem de volta ao abrir.
+        perfis[0].bolsas_vistas = 0;
+        abre_bolsas();
+        CONFERE(fase == F_RBOLSAS && (bs_novas >> B_LIXO & 1), "na escolha, o Saco de Lixo chega como novo (%x, %d)", (unsigned)bs_novas, bs_cur);
+        bs_marca_vistas();
+        CONFERE((perfis[0].bolsas_vistas >> B_LIXO & 1) && (perfis[0].cq_reserva[2] & RES_LIXO_VISTA), "visto: no perfil e na reserva");
+        {
+            static perfil_9_t v9[N_PERFIS];
+            static char b[16 + 2 * sizeof v9];
+            int nb = salva_le("perfis", b, sizeof b);
+            CONFERE(!memcmp(b, "PER9", 4) && nb == 5 + (int)(2 * sizeof v9), "o arquivo dos perfis: PER9, do tamanho de antes (%.4s, %d)", b, nb);
+            CONFERE(de_hex(b + 5, v9, sizeof v9), "o PER9 abre");
+            for (int i = 0; i < N_PERFIS; i++) {         // o que o jogo de antes faz: so as bolsas que ele conhece
+                v9[i].bolsas &= (1u << B_LIXO) - 1; v9[i].bolsas_vistas &= (1u << B_LIXO) - 1;
+                if (v9[i].bolsa_ult >= B_LIXO) v9[i].bolsa_ult = B_PANO;
+            }
+            hex_de(v9, sizeof v9, b + 5);
+            salva_grava("perfis", b);
+            perfis_lidos = false; perfis_le();
+            CONFERE(perfil_atual == 0 && cq_aberta(CQ_EPIDEMIA) && bolsa_aberta(B_LIXO) && (perfis[0].bolsas >> B_LIXO & 1)
+                    && (perfis[0].bolsas_vistas >> B_LIXO & 1), "depois de um jogo mais velho: o Saco de Lixo segue aberto e visto");
+            abre_bolsas();
+            CONFERE(!(bs_novas >> B_LIXO & 1), "e nao chega como novo de novo");
+        }
+        // Os dados do comeco: os 13 do Saco de Pano, cada um com um Infectado
+        // (e so ele) num lado que existe; a mesma semente da os mesmos lados.
+        des_bolsa = B_LIXO; des_nova_run();
+        CONFERE(run.bolsa == B_LIXO && run.n_col == 13 && bolsa_n_dados(B_LIXO) == bolsa_n_dados(B_PANO)
+                && !memcmp(BOLSA[B_LIXO].dados, BOLSA[B_PANO].dados, sizeof BOLSA[B_PANO].dados), "o Saco de Lixo: os dados do Pano (%d)", run.n_col);
+        CONFERE(perfis[0].bolsa_ult == B_LIXO, "a ultima escolhida: o Saco de Lixo");
+        {
+            int ok = 0, lados_dif = 0;
+            for (int i = 0; i < run.n_col; i++) {
+                const peca_t *p = &run.col[i];
+                int inf = 0, outros = 0, lado = 0;
+                for (int l = 1; l <= AD_LADOS; l++) {
+                    if (ad_no_lado(p, l) == AD_INFECTADO) { inf++; lado = l; }
+                    else if (ad_no_lado(p, l)) outros++;
+                }
+                ok += inf == 1 && !outros && lado >= ad_lado_min(p->tipo) && lado <= ad_lado_max(p->tipo);
+                lados_dif += lado != 1;
+            }
+            CONFERE(ok == 13, "cada dado com exatamente um Infectado (%d de 13)", ok);
+            CONFERE(lados_dif > 0, "o lado e sorteado (nao sempre o 1)");
+            run_t r1 = run;
+            bolsa_monta_run(B_LIXO);
+            CONFERE(!memcmp(r1.col, run.col, sizeof run.col), "a mesma semente: os mesmos lados");
+            run.semente ^= 0x5555;
+            bolsa_monta_run(B_LIXO);
+            int mudou = memcmp(r1.col, run.col, sizeof run.col) != 0;
+            run.semente += 77; bolsa_monta_run(B_LIXO);
+            mudou |= memcmp(r1.col, run.col, sizeof run.col) != 0;
+            CONFERE(mudou, "outra semente: outros lados");
+        }
+        // A loja: nenhum adesivo avulso e nenhum pacote de adesivos, em muitas
+        // lojas e trocas; os dados a venda vem sem adesivo.
+        {
+            perfis[0].nivel = N_NIVEIS;              // tudo aberto: ha adesivos de sobra para vender
+            for (int d = 0; d <= N_NIVEIS; d++) { perfis[0].venceu[d] = 1; perfis[0].chefes[d] = 0xff; }
+            int com_ad = 0, pac_ad = 0, dados = 0, sujos = 0, pacotes = 0;
+            for (int s = 0; s < 60; s++) {
+                run.semente = 0x1234567u + (uint32_t)s * 7919u;
+                run.lojas = (uint8_t)(s % 5); run.trocas = (uint8_t)(s % 3);
+                sorteia_loja();
+                com_ad += n_adesivos_loja() || run.adesivo != AD_NADA || run.adesivo2 != AD_NADA || run.dois_adesivos;
+                pac_ad += pacote_de_adesivos();
+                pacotes += tem_pacote();
+                dados += n_vitrine();
+                for (int i = 0; i < n_vitrine(); i++) sujos += ad_quantos(&run.vitrine[i]) > 0 && !vem_adesivado(run.vitrine[i].tipo);
+                for (int i = 0; i < pac_n(); i++) sujos += ad_quantos(pac_carta_p(i)) > 0 && !vem_adesivado(pac_carta_p(i)->tipo);
+            }
+            CONFERE(!com_ad && !pac_ad, "Saco de Lixo: a loja sem adesivo (%d) e sem pacote de adesivos (%d)", com_ad, pac_ad);
+            CONFERE(dados == 120 && pacotes == 60 && !sujos, "e com os 2 dados e o pacote de dados, sem adesivo neles (%d, %d, %d)", dados, pacotes, sujos);
+            run.bolsa = B_PANO;                      // (o Saco de Pano, nas mesmas lojas, vende adesivo e pacote de adesivos)
+            int pano_ad = 0, pano_pac = 0;
+            for (int s = 0; s < 60; s++) {
+                run.semente = 0x1234567u + (uint32_t)s * 7919u;
+                run.lojas = (uint8_t)(s % 5); run.trocas = (uint8_t)(s % 3);
+                sorteia_loja();
+                pano_ad += n_adesivos_loja() > 0;
+                pano_pac += pacote_de_adesivos();
+            }
+            CONFERE(pano_ad == 60 && pano_pac > 0, "o Saco de Pano vende adesivo em toda loja (%d) e pacotes de adesivos (%d)", pano_ad, pano_pac);
+            run.bolsa = B_LIXO;
+            memset(perfis[0].venceu, 0, sizeof perfis[0].venceu); memset(perfis[0].chefes, 0, sizeof perfis[0].chefes);
+            perfis[0].nivel = 0;
+        }
+        // A run salva com ela abre igual.
+        des_salva();
+        {
+            run_t r;
+            CONFERE(des_carrega(&r) && r.bolsa == B_LIXO && r.n_col == run.n_col, "a run com o Saco de Lixo salva e abre (%d)", r.bolsa);
+        }
+
+        // As molduras: so no ultimo nivel, contra um chefe, levando todas as
+        // rodadas - uma perdida, uma empatada, ou o nivel 9, e nada.
+        CONFERE(moldura_limpa(N_NIVEIS, 8, 8) && !moldura_limpa(N_NIVEIS, 8, 7) && !moldura_limpa(N_NIVEIS - 1, 8, 8)
+                && !moldura_limpa(N_NIVEIS, 0, 0), "a partida limpa");
+        CONFERE(moldura_do_chefe(CH_CRUPIE, PERSO_CHEFE0) == MOL_CRUPIE && moldura_do_chefe(CH_DONA, PERSO_CHEFE0 + 1) == MOL_DONA
+                && moldura_do_chefe(CH_BARAO, PERSO_CHEFE0 + 2) == MOL_BARAO && moldura_do_chefe(CH_CORINGA, PERSO_CORINGA) == MOL_CORINGA
+                && moldura_do_chefe(CH_BARAO, PERSO_NOEL) == MOL_NOEL, "cada chefe com a sua (o Papai Noel no lugar do Barao)");
+        {
+            no_t nc = { 0 };
+            nc.tipo = NO_CHEFE; nc.perso = PERSO_CHEFE0;
+#define FILA_MOL(...) do { static const int TV[][3] = { __VA_ARGS__ }; limpa(); \
+                for (unsigned q = 0; q < sizeof TV / sizeof TV[0]; q++) { F[0].tipo[q] = (uint8_t)TV[q][0]; \
+                    F[0].valor[q] = F[0].cru[q] = TV[q][1]; F[0].est[q] = (uint8_t)TV[q][2]; } \
+                F[0].lancados = F[0].n = (int)(sizeof TV / sizeof TV[0]); } while (0)
+            // Uma partida de n rodadas: voce leva todas, menos a perdeu_em (ele
+            // levou ou empatou - a mesa chama cq_rodada igual); na correu_em, o
+            // oponente correu (a rodada e sua).
+#define PARTIDA_MOL(dif, salao, no, n, perdeu_em, correu_em) do { \
+                run.dificuldade = (uint8_t)(dif); run.andar = (uint8_t)(salao); \
+                cq_partida_comeca(); J[0].perdidas = 0; \
+                for (int r_ = 0; r_ < (n); r_++) { \
+                    FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = r_ == (perdeu_em) ? 1 : 0; \
+                    cq_rodada(r_ == (perdeu_em) ? 1 : 0, 2, r_ == (correu_em)); \
+                } \
+                cq_partida_fim(no, true); } while (0)
+            n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
+            PARTIDA_MOL(N_NIVEIS - 1, CH_CRUPIE, &nc, 8, -1, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "no nivel 9, mesmo levando todas: nada (%x)", perfis[0].cq_reserva[0]);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, 3, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "uma rodada perdida: nada (%x)", perfis[0].cq_reserva[0]);
+            // O empate, como a mesa o conta (conclui_rodada: venc_mao 2, e cq_rodada sem a vitoria).
+            run.dificuldade = N_NIVEIS; run.andar = CH_CRUPIE;
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 3; F[1].total = 3; venc_mao = 2; cq_rodada(venc_mao == 0 ? 0 : 1, 0, false); }
+            cq_partida_fim(&nc, true);
+            CONFERE(!perfis[0].cq_reserva[0] && cq_rod_partida == 2 && cq_venc_partida == 1, "uma rodada empatada: nada");
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            cq_partida_fim(&nc, false);
+            CONFERE(!perfis[0].cq_reserva[0], "a partida perdida: nada");
+            no_t nn = { 0 };
+            nn.tipo = NO_DIFICIL; nn.perso = PERSO_LADRAO;
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nn, 8, -1, -1);
+            CONFERE(!perfis[0].cq_reserva[0], "uma mesa que nao e de chefe: nada");
+            n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, 2);     // (o oponente correr de uma e rodada sua)
+            CONFERE(perfis[0].cq_reserva[0] == 1 && moldura_ganha_de(&perfis[0], MOL_CRUPIE) && !moldura_ganha_de(&perfis[0], MOL_DONA),
+                    "o Crupie no nivel 10, todas as rodadas: a moldura dele (%x)", perfis[0].cq_reserva[0]);
+            CONFERE(n_cq_avisos >= 1 && cq_avisos[n_cq_avisos - 1] == MOL_AVISO + MOL_CRUPIE && (mol_cards >> MOL_CRUPIE & 1) && nov_tem_chefe(),
+                    "o aviso e o card da moldura");
+            CONFERE(moldura_atual() == MOL_NENHUMA, "ganha, mas nao posta sozinha");
+            cq_avisos[0] = MOL_AVISO + MOL_CRUPIE; n_cq_avisos = 1; bolsa_nova = -1;
+            CONFERE(cq_brilho_agora() == 0, "o aviso da moldura nao acende dado nenhum");
+            dado_desenha();                              // e desenha
+            n_nov = 0; n_cq_cards = 0; nov_poe_conquistas();
+            CONFERE(n_nov == 1 && nov[0].k == NV_MOLDURA && nov[0].v == MOL_CRUPIE && !mol_cards, "o card da moldura (%d)", n_nov);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, -1);
+            CONFERE(!mol_cards, "ganha de novo: sem outro card");
+            nc.perso = PERSO_CHEFE0 + 1; PARTIDA_MOL(N_NIVEIS, CH_DONA, &nc, 6, -1, -1);
+            nc.perso = PERSO_NOEL;       PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
+            CONFERE(perfis[0].cq_reserva[0] == (1 | 2 | 16), "a Dona e o Papai Noel (e nao o Barao): %x", perfis[0].cq_reserva[0]);
+            nc.perso = PERSO_CHEFE0 + 2; PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
+            nc.perso = PERSO_CORINGA;    PARTIDA_MOL(N_NIVEIS, CH_CORINGA, &nc, 6, -1, -1);
+            CONFERE(perfis[0].cq_reserva[0] == MOL_TODAS, "as cinco: %x", perfis[0].cq_reserva[0]);
+#undef PARTIDA_MOL
+#undef FILA_MOL
+            mol_cards = 0; n_cq_avisos = n_cq_cards = 0;
+        }
+        // A escolha, na tela de Estilo: a quarta linha; a fechada nao entra.
+        perfis[0].cq_reserva[0] = 1u << (MOL_DONA - 1);
+        estilo_abre(0);
+        CONFERE(fase == F_ESTILO && es_foco / ES_LIN == 0, "a tela de Estilo abre no feltro");
+        estilo_tecla(KEY_UP);
+        CONFERE(es_foco / ES_LIN == ES_MOLDURA, "para cima, da primeira linha: a da moldura (%d)", es_foco);
+        es_foco = ES_MOLDURA * ES_LIN;
+        estilo_tecla(KEY_RIGHT);
+        CONFERE(es_foco % ES_LIN == MOL_CRUPIE && moldura_atual() == MOL_NENHUMA, "a do Crupie, fechada: o foco vai, a moldura nao");
+        estilo_tecla(KEY_RIGHT);
+        CONFERE(es_foco % ES_LIN == MOL_DONA && moldura_atual() == MOL_DONA && perfis[0].cq_reserva[1] == MOL_DONA, "a da Dona, ganha: em uso");
+        dado_desenha();
+        es_foco = ES_MOLDURA * ES_LIN + MOL_NOEL; estilo_tecla('u');      // o clique (ou o toque) numa fechada
+        CONFERE(moldura_atual() == MOL_DONA, "o clique na fechada nao troca");
+        dado_desenha();
+        estilo_tecla(KEY_DOWN);
+        CONFERE(es_foco / ES_LIN == 0, "para baixo, da ultima linha: volta ao feltro");
+        // Guardada no PER9 de sempre, do mesmo tamanho, e lida igual; a que
+        // nao foi ganha (um arquivo mexido) nao vale.
+        {
+            static char b[16 + 2 * sizeof(perfil_9_t[N_PERFIS])];
+            int nb = salva_le("perfis", b, sizeof b);
+            CONFERE(!memcmp(b, "PER9", 4) && nb == 5 + (int)(2 * sizeof(perfil_9_t[N_PERFIS])), "com a moldura: PER9, do mesmo tamanho (%d)", nb);
+            perfil_t copia = perfis[0];
+            memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+            CONFERE(!memcmp(&copia, &perfis[0], PERFIL_9_USADO) && moldura_atual() == MOL_DONA && cq_aberta(CQ_EPIDEMIA), "lido igual: a moldura e a Epidemia");
+            perfis[0].cq_reserva[1] = MOL_CORINGA;
+            CONFERE(moldura_atual() == MOL_NENHUMA, "a moldura que nao foi ganha nao vale");
+            perfis[0].cq_reserva[1] = 77;
+            CONFERE(moldura_atual() == MOL_NENHUMA && moldura_de(1) == MOL_NENHUMA && moldura_de(-1) == MOL_NENHUMA, "nem um numero de fora");
+            perfis[0].cq_reserva[1] = MOL_DONA;
+        }
+        // Onde aparece: so no retrato do perfil. Na mesa do Desafiante, a sua
+        // faixa; com dois na mesa, a de cada perfil (o visitante, nenhuma).
+        modo = M_DESAFIO;
+        CONFERE(moldura_da_faixa(0) == MOL_DONA && moldura_da_faixa(1) == MOL_NENHUMA, "Desafiante: a sua faixa com a moldura, a do oponente sem");
+        snprintf(perfis[1].nome, sizeof perfis[1].nome, "DOIS");
+        modo = M_DOIS; dois_perfil[0] = -1; dois_perfil[1] = 0;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA && moldura_da_faixa(1) == MOL_DONA, "dois na mesa: o visitante sem, o perfil com a dele");
+        dois_perfil[0] = 1;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA, "o perfil que nao escolheu moldura: a de sempre");
+        modo = M_UM;
+        CONFERE(moldura_da_faixa(0) == MOL_NENHUMA, "fora do Desafiante e dos dois na mesa: nenhuma");
+        // Todas desenham, em todos os tamanhos, sem sair da tela.
+        for (int m = 0; m < MOL_N; m++)
+            for (int e = 1; e <= 3; e++) {
+                moldura_amostra(m, 4, 4, e, AV_ET, e == 2);
+                moldura_amostra(m, GFX_W - 4, GFX_H - 4, e, -1, false);
+                moldura_fio(m, GFX_W - 6, 2, RT_W + 2, RT_H + 2);
+            }
+        dois_perfil[0] = dois_perfil[1] = -1;
+        memset(&perfis[1], 0, sizeof perfis[1]);
+        modo = modo_antes;
+        salva_limpa_tudo();
+        perfil_atual = -1; perfis_lidos = false;
+    }
+
     // ---- As bolsas do comeco: os dados, a regra de cada uma e o que abre ----
     {
         int modo_antes = modo;
@@ -4657,7 +4933,7 @@ int main(void)
         perfis[0].bolsas_vistas = perfis[0].bolsas;
         abre_bolsas();
         CONFERE(fase == F_RBOLSAS && bs_cur == B_PANO && bs_ordem[0] == B_PANO && bs_ordem[1] == B_COPO
-                && bs_ordem[2] == B_PRESENTE && bs_ordem[3] == B_LATA && bs_ordem[B_N - 1] == B_MALETA,
+                && bs_ordem[2] == B_PRESENTE && bs_ordem[3] == B_LATA && bs_ordem[B_N - 1] == B_LIXO,
                 "vitrine: abertas primeiro (%d %d %d %d ... %d)", bs_ordem[0], bs_ordem[1], bs_ordem[2], bs_ordem[3], bs_ordem[B_N - 1]);
         bs_tecla(KEY_LEFT, -1);
         CONFERE(bs_cur == B_PANO, "vitrine: a seta para na primeira (%d)", bs_cur);
@@ -4668,7 +4944,7 @@ int main(void)
         bs_tecla('2', 0);
         CONFERE(bs_cur == B_COPO, "vitrine: o 2 e a segunda da fila (%d)", bs_cur);
         for (int i = 0; i < B_N + 2; i++) bs_tecla(KEY_RIGHT, 1);
-        CONFERE(bs_cur == B_MALETA, "vitrine: a seta para na ultima (%d)", bs_cur);
+        CONFERE(bs_cur == B_LIXO, "vitrine: a seta para na ultima (%d)", bs_cur);
         // A trancada nao se escolhe: o ENTER (o A do controle, o clique, o toque)
         // so faz a placa do "para abrir" tremer e piscar, e a run nao comeca.
         {
@@ -5097,7 +5373,8 @@ int main(void)
         for (int d = 0; d <= N_NIVEIS; d++) { perfis[0].venceu[d] = 1; perfis[0].chefes[d] = 0xff; }
         for (int c = 0; c < CQ_N; c++) {
             int it = CONQ[c].item;
-            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it) : adesivo_liberado(it);
+            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it)
+                     : CONQ[c].k == CQK_BOLSA ? bolsa_aberta(it) : adesivo_liberado(it);
             CONFERE(!lib, "%s aberto sem a conquista", cq_nome(c));
         }
         // ... e abre com ela (o Misterioso nunca sai em sorteio, mas abre na Colecao).
@@ -5105,7 +5382,8 @@ int main(void)
         for (int c = 0; c < CQ_N; c++) {
             int it = CONQ[c].item;
             if (c == CQ_MISTERIOSO) continue;
-            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it) : adesivo_liberado(it);
+            bool lib = CONQ[c].k == CQK_DADO ? dado_liberado(it) : CONQ[c].k == CQK_AMULETO ? amuleto_liberado(it)
+                     : CONQ[c].k == CQK_BOLSA ? bolsa_aberta(it) : adesivo_liberado(it);
             CONFERE(lib, "%s fechado com a conquista", cq_nome(c));
         }
         memset(perfis[0].venceu, 0, sizeof perfis[0].venceu); memset(perfis[0].chefes, 0, sizeof perfis[0].chefes);

@@ -1823,7 +1823,7 @@ static void desenha_loja_run(void)
     } else if (cursor == lj_item_troca()) {
         txt_c(GFX_W / 2, LJ_DESC_Y, "Trocar a loja", C_LATAO, true);
         const char *d = run.bolsa == B_FEIRA ? "Sorteia tudo de novo. A primeira troca de cada loja é de graça; depois, cada uma custa 1 a mais."
-                      : run.bolsa == B_PAPELAO ? "Sorteia tudo de novo: os dados e o pacote. Cada troca nesta loja custa 1 a mais."
+                      : sem_adesivo_avulso() ? "Sorteia tudo de novo: os dados e o pacote. Cada troca nesta loja custa 1 a mais."
                       : "Sorteia tudo de novo: os dados, os adesivos e o pacote. Cada troca nesta loja custa 1 a mais.";
         txt_c(GFX_W / 2, LJ_DESC_Y + TXT_H - 1, d, C_MARFIM_S, false);
     } else {

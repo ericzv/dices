@@ -258,6 +258,7 @@ static bool perfis_le_de(const char *buf, int n);
 static void cq_converte(perfil_t *p);    // conquistas.inc: o que o chefe ja tinha aberto continua aberto
 static void cq_converte_novas(perfil_t *p);   // as conquistas da v1.26 (de um perfil "PER8")
 static void legado_converte(perfil_t *p);     // o que muda de chefe e ja estava aberto fica aberto
+static void perfil_restaura(perfil_t *p);     // conquistas.inc: o que um jogo mais velho apagou e o perfil guarda em outro lugar
 static void perfis_le(void)
 {
     if (perfis_lidos) return;
@@ -391,6 +392,7 @@ static bool perfis_le_de(const char *buf, int n)
         if (lido[i].bolsa_ult >= B_N) lido[i].bolsa_ult = B_PANO;
         lido[i].bolsas &= BOLSAS_TODAS;               // so as que existem
         lido[i].bolsas_vistas &= BOLSAS_TODAS;
+        perfil_restaura(&lido[i]);                    // (a bolsa que um jogo mais velho nao conhece: ele apagou o bit dela)
     }
     memcpy(perfis, lido, sizeof perfis);
     int a = buf[4] - '0';
@@ -585,7 +587,7 @@ static bool amuleto_liberado(int a)
 // O pedaco do chefe c na dificuldade d, como os cards o mostram: a
 // dificuldade seguinte (so quem fecha a run), o amuleto, os dados (os
 // lendarios por ultimo), os adesivos e o estilo do andar.
-enum { NV_DIF, NV_AMULETO, NV_DADO, NV_ADESIVO, NV_ESTILO };
+enum { NV_DIF, NV_AMULETO, NV_DADO, NV_ADESIVO, NV_ESTILO, NV_BOLSA, NV_MOLDURA };   // (as duas ultimas: so por conquista e por moldura ganha)
 typedef struct { uint8_t k, v, cq; } novidade_t;    // cq: a conquista que o abriu, + 1 (0: o chefe)
 #define PEDACO_MAX 16
 static int pedaco(int d, int c, novidade_t *out)

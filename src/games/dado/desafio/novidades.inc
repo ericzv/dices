@@ -36,12 +36,15 @@ static void nov_poe(int k, int v) { if (n_nov < NOV_MAX) nov[n_nov++] = (novidad
 // As conquistas que esperavam (conquistas.inc): o card de cada item, com o feito.
 static void nov_poe_conquistas(void)
 {
-    static const uint8_t NV_DE[3] = { NV_DADO, NV_AMULETO, NV_ADESIVO };
+    static const uint8_t NV_DE[4] = { NV_DADO, NV_AMULETO, NV_ADESIVO, NV_BOLSA };
     for (int i = 0; i < n_cq_cards && n_nov < NOV_MAX; i++) {
         int c = cq_cards[i];
         nov[n_nov++] = (novidade_t){ NV_DE[CONQ[c].k], CONQ[c].item, (uint8_t)(c + 1) };
     }
     n_cq_cards = 0;
+    for (int m = 1; m < MOL_N && n_nov < NOV_MAX; m++)   // e as molduras de retrato ganhas (molduras.inc)
+        if (mol_cards >> m & 1) nov[n_nov++] = (novidade_t){ NV_MOLDURA, (uint8_t)m, 0 };
+    mol_cards = 0;
 }
 static int nov_conquistas(void)          // quantas conquistas na fileira
 {
@@ -52,7 +55,8 @@ static int nov_conquistas(void)          // quantas conquistas na fileira
 static void nov_sub_conquistas(void)
 {
     int n = nov_conquistas();
-    if (n == 1) snprintf(nov_sub, sizeof nov_sub, "Uma conquista: um item novo na Coleção");
+    if (n == 0) snprintf(nov_sub, sizeof nov_sub, "Uma moldura nova para o seu retrato");   // (so a moldura de um chefe)
+    else if (n == 1) snprintf(nov_sub, sizeof nov_sub, "Uma conquista: um item novo na Coleção");
     else snprintf(nov_sub, sizeof nov_sub, "%d conquistas: itens novos na Coleção", n);
 }
 
@@ -143,7 +147,7 @@ static void nov_abre(void)
 // Um chefe vencido no meio da run: o pedaco dele (na primeira vez nesta
 // dificuldade) e, na primeira vitoria contra o Crupie e a Dona, o D20 e o
 // Lastro.
-static bool nov_tem_chefe(void) { return des_marco >= 0 || des_chefe_novo || n_cq_cards; }
+static bool nov_tem_chefe(void) { return des_marco >= 0 || des_chefe_novo || n_cq_cards || mol_cards; }
 static void nov_abre_chefe(void)
 {
     n_nov = 0;
@@ -236,6 +240,8 @@ static const char *nov_nome(int i)
     case NV_AMULETO: return AMULETO[v].nome;
     case NV_DADO:    return TIPO[v].nome;
     case NV_ADESIVO: return ADESIVO[v].nome;
+    case NV_BOLSA:   return BOLSA[v].nome;
+    case NV_MOLDURA: return NOME_MOLDURA[v];
     default:         return "Estilo novo";
     }
 }
@@ -247,6 +253,8 @@ static uint16_t nov_cor(int i)           // o filete do card e o rotulo
     case NV_AMULETO: return AMULETO[v].cor;
     case NV_DADO:    return cor_rar(v);
     case NV_ADESIVO: return ADESIVO[v].luz;
+    case NV_BOLSA:   return BOLSA[v].cor;
+    case NV_MOLDURA: return COR_MOLDURA[v];
     default:         return C_OURO;
     }
 }
@@ -258,6 +266,8 @@ static void nov_rotulo(int i, char *s, int n)
     case NV_AMULETO: snprintf(s, (size_t)n, "amuleto"); break;
     case NV_DADO:    classe(nov[i].v, s, n); break;
     case NV_ADESIVO: snprintf(s, (size_t)n, "adesivo"); break;
+    case NV_BOLSA:   snprintf(s, (size_t)n, "bolsa"); break;
+    case NV_MOLDURA: snprintf(s, (size_t)n, "moldura de retrato"); break;
     default:         snprintf(s, (size_t)n, "estilo · %s", ANDAR_DIF[nov[i].v]); break;
     }
 }
@@ -275,6 +285,15 @@ static const char *nov_texto(int i)
     case NV_AMULETO: return AMULETO[v].desc;
     case NV_DADO:    return TEXTO_MEDIO[v];
     case NV_ADESIVO: return AD_TEXTO[v];
+    case NV_BOLSA:
+        snprintf(s, sizeof s, "%s %s Escolha no começo de uma run.", BOLSA[v].ganho, BOLSA[v].custo);
+        return s;
+    case NV_MOLDURA: {
+        static const char *const QUEM[MOL_N] = { "", "o Crupiê", "a Dona do Salão", "o Barão", "o Coringa", "o Papai Noel" };
+        snprintf(s, sizeof s, "Você venceu %s no Nível %d levando todas as rodadas. Para o seu retrato: escolha no botão estilo, "
+                 "na tela dos perfis.", QUEM[v], N_NIVEIS);
+        return s;
+    }
     default: {
         char es[96];
         estilo_do_andar(v, es, sizeof es);
@@ -303,6 +322,8 @@ static void nov_figura(int i, int cx, int cy, float desde)
         desenha_dado((float)cx, cy + sinf(desde * 3) * 2, 28, v, 0, 0, 0, 0, false);
         break;
     case NV_ADESIVO: ad_solto_d(cx, cy, v, 4, 0); break;
+    case NV_BOLSA:   ficha_bolsa(cx, cy, 34, v, 0, desde * 1.5f, false, false, 1, desde, -1); break;
+    case NV_MOLDURA: moldura_amostra(v, cx, cy - 2, 2, perfil()->avatar, false); break;
     default: {
         int lin[4], k[4], n = estilo_partes(v, lin, k);
         for (int j = 0; j < n; j++)                 // tres partes: mais juntas, acima do rotulo
@@ -328,6 +349,14 @@ static void nov_icone(int i, int cx, int cy, int r)
     case NV_AMULETO: desenha_amuleto(cx, cy, r, v, false); break;
     case NV_DADO:    desenha_dado((float)cx, (float)cy, (float)r, v, 0, 0, 0, 0, false); break;
     case NV_ADESIVO: ad_solto_d(cx, cy, v, r > 10 ? 2 : 1, 0); break;
+    case NV_BOLSA:   ficha_bolsa(cx, cy, r + 2, v, 0, 0, false, false, 1, -1, -1); break;
+    case NV_MOLDURA: {                           // so a moldura, pequena, com o fundo do retrato
+        int w = 2 * r - 2, h = 2 * r + 2;
+        gfx_rect(cx - w / 2 - 1, cy - h / 2 - 1, w + 2, h + 2, C_BARRA);
+        gfx_rect(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4, gfx_mistura(C_FELTRO_ESC, C_BARRA, 30));
+        moldura_aro(v, cx - w / 2, cy - h / 2, w, h, false);
+        break;
+    }
     default: {                                   // a primeira parte: o feltro, o dado no material ou a madeira
         int lin[4], k[4];
         if (estilo_partes(v, lin, k)) estilo_mini(lin[0], k[0], cx, cy, r);

@@ -1093,6 +1093,8 @@ static void balao_em(int tx, int ty, const char *s, const char *dito, float q)
 #define PR_W (RT_W * 2 + 6)
 #define PR_H (RT_H * 2 + 6)
 static int retrato_dois(int j);          // desafio/telas.inc: o rosto de cada um com dois na mesma mesa (-1: nenhum)
+static int moldura_da_faixa(int j);      // desafio/telas.inc: a moldura do perfil que joga na faixa j (0: a de sempre)
+static void moldura_aro(int m, int x, int y, int w, int h, bool apagada);   // desafio/molduras.inc
 // O visitante (dois na mesma mesa, sem perfil): so a silhueta escura da
 // cabeca e dos ombros, um tom acima do fundo, com o contorno dos retratos.
 static void silhueta_visitante(int x, int y, int esc)
@@ -1129,7 +1131,8 @@ static int retrato_faixa(int j, int x, int y0)
     if (virou) ui_rampa(C_BRASA, false, r);
     ui_sombra(px - 3, fy, PR_W, PR_H);
     ui_contorno(px - 3, fy, PR_W, PR_H, C_BARRA);
-    ui_aro(px - 2, fy + 1, PR_W - 2, PR_H - 2, 2, r, UI_VIVO);
+    int mol = perso < 0 ? 0 : moldura_da_faixa(j);              // a moldura que o perfil escolheu (o oponente e o visitante, nunca)
+    if (!mol) ui_aro(px - 2, fy + 1, PR_W - 2, PR_H - 2, 2, r, UI_VIVO);
     if (virou) {                                                // um filete por fora, de brasa a rosa
         float pu = 0.5f + 0.5f * sinf(t_relogio * 2.6f);
         uint16_t pc = pu > 0.66f ? C_VINHO_CLR : pu > 0.33f ? C_BRASA : RGB(118, 30, 38);
@@ -1144,6 +1147,7 @@ static int retrato_faixa(int j, int x, int y0)
         retrato(px, py, esc, perso, t_fase + perso * 1.3f, !dois && j == 1 && fala_digitando(), 0, RT_H);
         olhar_na_faixa = false;
     }
+    if (mol) moldura_aro(mol, px - 2, fy + 1, PR_W - 2, PR_H - 2, false);   // depois do retrato: os enfeites vao por cima
     if (!dois && j == 1) dica_zona(px, py, w, h, DICA_TRUNFO, fala_perso);
     return x + w + 9;
 }

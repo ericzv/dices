@@ -223,19 +223,32 @@ static void desenha_cat_adesivo(int i)
 #define LCQ_Y0    (MESA_Y0 + 10)
 #define LCQ_H     21
 #define LCQ_W     292
-static int n_cat_conquistas(void) { return CQ_N + B_N - 1; }   // o Saco de Pano nao abre: esta sempre la
-static int lcq_bolsa(int i) { return i - CQ_N + 1; }            // i >= CQ_N: a bolsa (do Copo em diante)
+// (O Saco de Pano nao abre: esta sempre la. A bolsa que abre por conquista -
+// o Saco de Lixo - e a linha da conquista dela, e nao entra de novo aqui.)
+static int lcq_bolsa(int i)                                     // i >= CQ_N: a bolsa (do Copo em diante)
+{
+    int k = i - CQ_N;
+    for (int b = B_PANO + 1; b < B_N; b++) if (cq_da_bolsa(b) < 0 && k-- == 0) return b;
+    return B_PANO + 1;
+}
+static int n_cat_conquistas(void)
+{
+    int n = CQ_N;
+    for (int b = B_PANO + 1; b < B_N; b++) n += cq_da_bolsa(b) < 0;
+    return n;
+}
 static bool lcq_aberta(int i) { return i < CQ_N ? cq_aberta(i) : bolsa_aberta(lcq_bolsa(i)); }
 static const char *lcq_nome(int i) { return i < CQ_N ? cq_nome(i) : BOLSA[lcq_bolsa(i)].nome; }
 static const char *lcq_tipo(int i)
 {
-    static const char *const K[3] = { "dado", "amuleto", "adesivo" };
+    static const char *const K[4] = { "dado", "amuleto", "adesivo", "bolsa" };
     return i < CQ_N ? K[CONQ[i].k] : "bolsa";
 }
 // O desenho pequeno: o item aberto; fechado, o "?" de latao (a bolsa, a ficha apagada).
 static void lcq_icone(int i, int cx, int cy, bool aberta)
 {
     if (i >= CQ_N) { ficha_bolsa(cx, cy, 8, lcq_bolsa(i), 0, 0, false, !aberta, 1, t_fase, -1); return; }
+    if (CONQ[i].k == CQK_BOLSA) { ficha_bolsa(cx, cy, 8, CONQ[i].item, 0, 0, false, !aberta, 1, t_fase, -1); return; }
     if (!aberta) { txt_c(cx, cy - TXT_H / 2, "?", C_LATAO, true); return; }
     int it = CONQ[i].item;
     switch (CONQ[i].k) {
@@ -296,6 +309,7 @@ static void desenha_cat_conquistas(int i)
     char buf[200];
     if (i >= CQ_N) como = BOLSA[lcq_bolsa(i)].abre;
     else if (CONQ[i].secreta && !ab) como = CONQ[i].dica ? CONQ[i].dica : "Conquista secreta.";
+    else if (CONQ[i].k == CQK_BOLSA) { snprintf(buf, sizeof buf, "%s. Abre a bolsa %s.", CONQ[i].texto, BOLSA[CONQ[i].item].nome); como = buf; }
     else { snprintf(buf, sizeof buf, "%s.", CONQ[i].texto); como = buf; }
     if (i < CQ_N && CONQ[i].secreta && !ab && CONQ[i].dica) { snprintf(buf, sizeof buf, "Conquista secreta: %s", CONQ[i].dica); como = buf; }
     quebra_linhas(x, y + 2 + LINHA_FINA + 2, 2 * LCQ_W + 12, 2, como, ab ? C_VERDE : C_MARFIM);

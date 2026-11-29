@@ -20,6 +20,7 @@
 #include "desafio/retratos.inc"   // os bustos em pixels
 #include "desafio/amuletos.inc"   // os amuletos da run
 #include "desafio/perfis.inc"     // ate 3 perfis por aparelho
+#include "desafio/molduras.inc"   // as molduras de retrato que os chefes dao
 #include "desafio/conquistas.inc" // os itens que abrem por um feito, e nao por um chefe
 #include "desafio/mapa.inc"       // o sorteio, a loja, as mesas de cada salao e os oponentes
 #include "desafio/vistos.inc"     // o selo "novo" no que abriu, ate ser visto

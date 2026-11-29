@@ -517,7 +517,7 @@ static void monta_mesa(void)
             if (vp(40)) { int a = vn(A_N); amul[1] |= AM_BIT(a); op_amul_extra = a; }
         }
         if (vp(35)) reg_op = (uint8_t)(1 + vn(REG_DUENDE));
-        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(B_N));
+        run.bolsa = (uint8_t)(vp(50) ? B_PANO : vn(B_LIXO));   // (o Saco de Lixo nao tem regra na mesa: o sorteio segue entre as de antes, e a impressao tambem)
         run.dificuldade = (uint8_t)vn(N_NIVEIS + 1);
         fala_perso = vn(N_PERSO);
         if (reg_op == REG_MALUCO) maluco_lado = (int8_t)(vp(50) ? 2 : -1);

@@ -4773,55 +4773,79 @@ int main(void)
             CONFERE(des_carrega(&r) && r.bolsa == B_LIXO && r.n_col == run.n_col, "a run com o Saco de Lixo salva e abre (%d)", r.bolsa);
         }
 
-        // As molduras: so no ultimo nivel, contra um chefe, levando todas as
-        // rodadas - uma perdida, uma empatada, ou o nivel 9, e nada.
+        // As molduras dos quatro chefes: por partidas vencidas contra cada um,
+        // em qualquer nivel (o Crupie 5, a Dona 7, o Barao 9, o Coringa 10),
+        // contadas no perfil no fim de cada partida. A do Papai Noel segue
+        // como era: no ultimo nivel, levando todas as rodadas.
+        CONFERE(MOL_VEZES[MOL_CRUPIE] == 5 && MOL_VEZES[MOL_DONA] == 7 && MOL_VEZES[MOL_BARAO] == 9 && MOL_VEZES[MOL_CORINGA] == 10
+                && !MOL_VEZES[MOL_NOEL] && !MOL_VEZES[MOL_NENHUMA], "as vezes de cada chefe");
         CONFERE(moldura_limpa(N_NIVEIS, 8, 8) && !moldura_limpa(N_NIVEIS, 8, 7) && !moldura_limpa(N_NIVEIS - 1, 8, 8)
-                && !moldura_limpa(N_NIVEIS, 0, 0), "a partida limpa");
+                && !moldura_limpa(N_NIVEIS, 0, 0), "a partida limpa (a do Papai Noel)");
         CONFERE(moldura_do_chefe(CH_CRUPIE, PERSO_CHEFE0) == MOL_CRUPIE && moldura_do_chefe(CH_DONA, PERSO_CHEFE0 + 1) == MOL_DONA
                 && moldura_do_chefe(CH_BARAO, PERSO_CHEFE0 + 2) == MOL_BARAO && moldura_do_chefe(CH_CORINGA, PERSO_CORINGA) == MOL_CORINGA
                 && moldura_do_chefe(CH_BARAO, PERSO_NOEL) == MOL_NOEL, "cada chefe com a sua (o Papai Noel no lugar do Barao)");
         {
+            char como[160];
+            moldura_como(MOL_CRUPIE, como, sizeof como);
+            CONFERE(!strcmp(como, "Vença o Crupiê 5 vezes"), "como se ganha a do Crupie: %s", como);
+            moldura_como(MOL_CORINGA, como, sizeof como);
+            CONFERE(!strcmp(como, "Vença o Coringa 10 vezes"), "a do Coringa: %s", como);
+            moldura_como(MOL_NOEL, como, sizeof como);
+            CONFERE(strstr(como, "Nível 10") && strstr(como, "Papai Noel"), "a do Papai Noel, como era: %s", como);
+        }
+        {
             no_t nc = { 0 };
             nc.tipo = NO_CHEFE; nc.perso = PERSO_CHEFE0;
+            uint8_t *venceu = &perfis[0].cq_reserva[RES_VENCEU];      // o Crupie, a Dona, o Barao, o Coringa
 #define FILA_MOL(...) do { static const int TV[][3] = { __VA_ARGS__ }; limpa(); \
                 for (unsigned q = 0; q < sizeof TV / sizeof TV[0]; q++) { F[0].tipo[q] = (uint8_t)TV[q][0]; \
                     F[0].valor[q] = F[0].cru[q] = TV[q][1]; F[0].est[q] = (uint8_t)TV[q][2]; } \
                 F[0].lancados = F[0].n = (int)(sizeof TV / sizeof TV[0]); } while (0)
-            // Uma partida de n rodadas: voce leva todas, menos a perdeu_em (ele
-            // levou ou empatou - a mesa chama cq_rodada igual); na correu_em, o
-            // oponente correu (a rodada e sua).
-#define PARTIDA_MOL(dif, salao, no, n, perdeu_em, correu_em) do { \
+            // Uma partida de n rodadas contra o no, ganha ou nao: voce leva
+            // todas as rodadas, menos a perdeu_em (ele levou ou empatou - a
+            // mesa chama cq_rodada igual); na correu_em, o oponente correu (a
+            // rodada e sua).
+#define PARTIDA_MOL(dif, salao, no, n, perdeu_em, correu_em, ganha) do { \
                 run.dificuldade = (uint8_t)(dif); run.andar = (uint8_t)(salao); \
                 cq_partida_comeca(); J[0].perdidas = 0; \
                 for (int r_ = 0; r_ < (n); r_++) { \
                     FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = r_ == (perdeu_em) ? 1 : 0; \
                     cq_rodada(r_ == (perdeu_em) ? 1 : 0, 2, r_ == (correu_em)); \
                 } \
-                cq_partida_fim(no, true); } while (0)
+                cq_partida_fim(no, ganha); } while (0)
             n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
-            PARTIDA_MOL(N_NIVEIS - 1, CH_CRUPIE, &nc, 8, -1, -1);
-            CONFERE(!perfis[0].cq_reserva[0], "no nivel 9, mesmo levando todas: nada (%x)", perfis[0].cq_reserva[0]);
-            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, 3, -1);
-            CONFERE(!perfis[0].cq_reserva[0], "uma rodada perdida: nada (%x)", perfis[0].cq_reserva[0]);
-            // O empate, como a mesa o conta (conclui_rodada: venc_mao 2, e cq_rodada sem a vitoria).
-            run.dificuldade = N_NIVEIS; run.andar = CH_CRUPIE;
-            cq_partida_comeca();
-            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
-            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 3; F[1].total = 3; venc_mao = 2; cq_rodada(venc_mao == 0 ? 0 : 1, 0, false); }
-            cq_partida_fim(&nc, true);
-            CONFERE(!perfis[0].cq_reserva[0] && cq_rod_partida == 2 && cq_venc_partida == 1, "uma rodada empatada: nada");
-            cq_partida_comeca();
-            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
-            cq_partida_fim(&nc, false);
-            CONFERE(!perfis[0].cq_reserva[0], "a partida perdida: nada");
+            CONFERE(!venceu[0] && !venceu[1] && !venceu[2] && !venceu[3] && !moldura_vitorias_de(&perfis[0], MOL_CRUPIE), "comeca do zero");
+            // Quatro vitorias sobre o Crupie, em niveis diferentes e perdendo
+            // rodadas (a rodada de que ele correu e sua, e a partida conta igual).
+            PARTIDA_MOL(1, CH_CRUPIE, &nc, 8, 3, -1, true);
+            PARTIDA_MOL(4, CH_CRUPIE, &nc, 8, -1, 2, true);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, -1, true);  // (no nivel 10, levando todas: pela regra de antes ja dava - agora e so mais uma)
+            PARTIDA_MOL(N_NIVEIS - 1, CH_CRUPIE, &nc, 6, 0, -1, true);
+            CONFERE(venceu[0] == 4 && moldura_vitorias_de(&perfis[0], MOL_CRUPIE) == 4 && !perfis[0].cq_reserva[0] && !mol_cards,
+                    "4 vitorias sobre o Crupie: nada ainda (%d, %x)", venceu[0], perfis[0].cq_reserva[0]);
+            // A partida perdida nao conta; a mesa que nao e de chefe tambem nao.
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, 1, -1, false);
+            CONFERE(venceu[0] == 4 && !perfis[0].cq_reserva[0], "a partida perdida para o Crupie nao conta (%d)", venceu[0]);
             no_t nn = { 0 };
             nn.tipo = NO_DIFICIL; nn.perso = PERSO_LADRAO;
-            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nn, 8, -1, -1);
-            CONFERE(!perfis[0].cq_reserva[0], "uma mesa que nao e de chefe: nada");
-            n_cq_avisos = n_cq_cards = 0; mol_cards = 0;
-            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, 2);     // (o oponente correr de uma e rodada sua)
-            CONFERE(perfis[0].cq_reserva[0] == 1 && moldura_ganha_de(&perfis[0], MOL_CRUPIE) && !moldura_ganha_de(&perfis[0], MOL_DONA),
-                    "o Crupie no nivel 10, todas as rodadas: a moldura dele (%x)", perfis[0].cq_reserva[0]);
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nn, 8, -1, -1, true);
+            CONFERE(venceu[0] == 4 && !perfis[0].cq_reserva[0], "uma mesa que nao e de chefe nao conta");
+            // A partida largada no meio (a run guardada volta ao comeco dela e
+            // a partida e refeita): so o fim da partida conta, uma vez.
+            run.dificuldade = 2; run.andar = CH_CRUPIE;
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            cq_partida_comeca();                                 // (refeita, do zero)
+            CONFERE(venceu[0] == 4, "a partida que nao acabou nao conta");
+            // O contador e de cada chefe: a Dona vencida nao soma no do Crupie.
+            nc.perso = PERSO_CHEFE0 + 1;
+            PARTIDA_MOL(3, CH_DONA, &nc, 6, -1, -1, true);
+            CONFERE(venceu[0] == 4 && venceu[1] == 1 && !venceu[2] && !venceu[3] && !perfis[0].cq_reserva[0], "cada chefe com a conta dele");
+            // A quinta: a moldura do Crupie, com o aviso e o card.
+            nc.perso = PERSO_CHEFE0;
+            PARTIDA_MOL(1, CH_CRUPIE, &nc, 8, 3, -1, true);
+            CONFERE(venceu[0] == 5 && perfis[0].cq_reserva[0] == 1 && moldura_ganha_de(&perfis[0], MOL_CRUPIE) && !moldura_ganha_de(&perfis[0], MOL_DONA),
+                    "a 5a vitoria sobre o Crupie, no nivel 1: a moldura dele (%x)", perfis[0].cq_reserva[0]);
             CONFERE(n_cq_avisos >= 1 && cq_avisos[n_cq_avisos - 1] == MOL_AVISO + MOL_CRUPIE && (mol_cards >> MOL_CRUPIE & 1) && nov_tem_chefe(),
                     "o aviso e o card da moldura");
             CONFERE(moldura_atual() == MOL_NENHUMA, "ganha, mas nao posta sozinha");
@@ -4830,35 +4854,136 @@ int main(void)
             dado_desenha();                              // e desenha
             n_nov = 0; n_cq_cards = 0; nov_poe_conquistas();
             CONFERE(n_nov == 1 && nov[0].k == NV_MOLDURA && nov[0].v == MOL_CRUPIE && !mol_cards, "o card da moldura (%d)", n_nov);
-            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, -1);
-            CONFERE(!mol_cards, "ganha de novo: sem outro card");
-            nc.perso = PERSO_CHEFE0 + 1; PARTIDA_MOL(N_NIVEIS, CH_DONA, &nc, 6, -1, -1);
-            nc.perso = PERSO_NOEL;       PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
-            CONFERE(perfis[0].cq_reserva[0] == (1 | 2 | 16), "a Dona e o Papai Noel (e nao o Barao): %x", perfis[0].cq_reserva[0]);
-            nc.perso = PERSO_CHEFE0 + 2; PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, -1);
-            nc.perso = PERSO_CORINGA;    PARTIDA_MOL(N_NIVEIS, CH_CORINGA, &nc, 6, -1, -1);
-            CONFERE(perfis[0].cq_reserva[0] == MOL_TODAS, "as cinco: %x", perfis[0].cq_reserva[0]);
+            CONFERE(strstr(nov_texto(0), "Você venceu o Crupiê 5 vezes") != NULL, "o card diz como foi: %s", nov_texto(0));
+            PARTIDA_MOL(N_NIVEIS, CH_CRUPIE, &nc, 8, -1, -1, true);
+            CONFERE(!mol_cards && venceu[0] == 6 && perfis[0].cq_reserva[0] == 1, "a 6a: conta, sem outro card");
+            // A Dona na 7a, o Barao na 9a e o Coringa na 10a - nem uma antes.
+            static const struct { int perso, salao, m; } CHF[3] = { { PERSO_CHEFE0 + 1, CH_DONA, MOL_DONA },
+                { PERSO_CHEFE0 + 2, CH_BARAO, MOL_BARAO }, { PERSO_CORINGA, CH_CORINGA, MOL_CORINGA } };
+            for (int q = 0; q < 3; q++) {
+                nc.perso = (uint8_t)CHF[q].perso;
+                while (venceu[CHF[q].m - MOL_CRUPIE] < MOL_VEZES[CHF[q].m] - 1) PARTIDA_MOL(1 + q, CHF[q].salao, &nc, 6, 2, -1, true);
+                CONFERE(!moldura_ganha_de(&perfis[0], CHF[q].m) && moldura_vitorias_de(&perfis[0], CHF[q].m) == MOL_VEZES[CHF[q].m] - 1,
+                        "%s: com %d vitorias, ainda nao", NOME_MOLDURA[CHF[q].m], MOL_VEZES[CHF[q].m] - 1);
+                PARTIDA_MOL(1 + q, CHF[q].salao, &nc, 6, 2, -1, true);
+                CONFERE(moldura_ganha_de(&perfis[0], CHF[q].m) && venceu[CHF[q].m - MOL_CRUPIE] == MOL_VEZES[CHF[q].m],
+                        "%s: na %da vitoria", NOME_MOLDURA[CHF[q].m], MOL_VEZES[CHF[q].m]);
+            }
+            CONFERE(perfis[0].cq_reserva[0] == (1 | 2 | 4 | 8) && venceu[0] == 6 && venceu[1] == 7 && venceu[2] == 9 && venceu[3] == 10,
+                    "as quatro dos chefes (%x)", perfis[0].cq_reserva[0]);
+            // O Papai Noel, como era: so no nivel 10 e levando todas as rodadas
+            // (e a partida contra ele nao soma no contador do Barao).
+            nc.perso = PERSO_NOEL;
+            PARTIDA_MOL(N_NIVEIS - 1, CH_BARAO, &nc, 6, -1, -1, true);
+            PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, 3, -1, true);
+            CONFERE(!moldura_ganha_de(&perfis[0], MOL_NOEL) && venceu[2] == 9, "o Papai Noel no nivel 9, ou perdendo uma rodada: nada");
+            // (O empate, como a mesa o conta: conclui_rodada com venc_mao 2, e cq_rodada sem a vitoria.)
+            run.dificuldade = N_NIVEIS; run.andar = CH_BARAO;
+            cq_partida_comeca();
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 1; F[1].total = 0; venc_mao = 0; cq_rodada(0, 2, false); }
+            { FILA_MOL({ D_D4, 1, V_VALIDO }); F[0].total = 3; F[1].total = 3; venc_mao = 2; cq_rodada(venc_mao == 0 ? 0 : 1, 0, false); }
+            cq_partida_fim(&nc, true);
+            CONFERE(!moldura_ganha_de(&perfis[0], MOL_NOEL) && cq_rod_partida == 2 && cq_venc_partida == 1, "o Papai Noel com uma rodada empatada: nada");
+            PARTIDA_MOL(N_NIVEIS, CH_BARAO, &nc, 6, -1, 2, true);     // (o oponente correr de uma e rodada sua)
+            CONFERE(perfis[0].cq_reserva[0] == MOL_TODAS && venceu[2] == 9, "o Papai Noel no nivel 10, todas as rodadas: as cinco (%x)", perfis[0].cq_reserva[0]);
+            // O contador para no 255.
+            nc.perso = PERSO_CHEFE0; venceu[0] = 254;
+            PARTIDA_MOL(1, CH_CRUPIE, &nc, 4, -1, -1, true);
+            PARTIDA_MOL(1, CH_CRUPIE, &nc, 4, -1, -1, true);
+            PARTIDA_MOL(1, CH_CRUPIE, &nc, 4, -1, -1, true);
+            CONFERE(venceu[0] == 255 && venceu[1] == 7 && perfis[0].cq_reserva[RES_VENCEU + 4] == 0, "o contador para no 255 (%d)", venceu[0]);
+            // A moldura ganha pela regra de antes (sem as vitorias contadas) continua ganha.
+            memset(venceu, 0, 4);
+            CONFERE(perfis[0].cq_reserva[0] == MOL_TODAS && moldura_ganha_de(&perfis[0], MOL_BARAO), "a ja ganha continua ganha, com o contador no zero");
 #undef PARTIDA_MOL
 #undef FILA_MOL
-            mol_cards = 0; n_cq_avisos = n_cq_cards = 0;
+            // A partida de verdade: des_resultado conta uma vez, e a run fica
+            // guardada ja vencida (continuar nao joga a mesma mesa de novo).
+            perfis[0].cq_reserva[0] = 0;
+            {
+                int dif_antes = des_dif;
+                run_t run_antes = run;
+                des_dif = 1; des_bolsa = B_PANO; des_nova_run(); amuleto_escolhido(0);
+                run.andar = CH_CRUPIE; gera_andar(); run.passo = (uint8_t)(mesas_do_salao() - 1);
+                CONFERE(run.no[run.passo].tipo == NO_CHEFE, "a ultima mesa do salao: o chefe");
+                des_comeca_partida();
+                CONFERE(venceu[0] == 0, "a partida comecada nao conta");
+                venc_partida = 0; des_resultado();
+                run_t r;
+                CONFERE(venceu[0] == 1 && des_carrega(&r) && r.estado == R_VENCEU, "a partida vencida: uma vitoria, e a run guardada ja vencida (%d)", venceu[0]);
+                des_comeca_partida(); venc_partida = 1; des_resultado();
+                CONFERE(venceu[0] == 1, "a perdida, na mesa de verdade: nao conta");
+                des_dif = dif_antes;
+                run = run_antes;
+            }
+            memset(venceu, 0, 4); venceu[0] = 3; venceu[3] = 200;
+            perfis[0].cq_reserva[0] = MOL_TODAS;
+            modo = M_DESAFIO; perfil_atual = 0;
+            mol_cards = 0; n_cq_avisos = n_cq_cards = 0; bolsa_nova = -1;
         }
-        // A escolha, na tela de Estilo: a quarta linha; a fechada nao entra.
+        // A escolha, na tela de Estilo: a quarta linha; so as abertas aparecem
+        // (e so por elas as setas passam), com a conta "x de X".
         perfis[0].cq_reserva[0] = 1u << (MOL_DONA - 1);
         estilo_abre(0);
-        CONFERE(fase == F_ESTILO && es_foco / ES_LIN == 0, "a tela de Estilo abre no feltro");
+        CONFERE(fase == F_ESTILO && es_foco / ES_LIN == 0 && es_foco % ES_LIN == estilo_feltro, "a tela de Estilo abre no feltro em uso");
+        {
+            uint8_t ab[ES_LIN];
+            int n = es_abertas(ES_MOLDURA, ab);
+            CONFERE(n == 2 && ab[0] == MOL_NENHUMA && ab[1] == MOL_DONA, "a fila da moldura: nenhuma e a da Dona (%d)", n);
+            for (int lin = 0; lin < ES_LINHAS; lin++) {
+                n = es_abertas(lin, ab);
+                bool so_abertas = n >= 1 && n <= ES_N[lin] && es_lugar(ab, n, es_em_uso(lin), -1) >= 0;
+                for (int i = 0; i < n; i++) so_abertas = so_abertas && es_aberto(lin, ab[i]) && (i == 0 || ab[i] > ab[i - 1]);
+                int abertas = 0;
+                for (int k = 0; k < ES_N[lin]; k++) abertas += es_aberto(lin, k);
+                CONFERE(so_abertas && n == abertas && ES_N[lin] <= ES_LIN, "linha %d: so as abertas, na ordem, com a em uso (%d de %d)", lin, n, ES_N[lin]);
+            }
+            // O que so abre na epoca fica de fora quando nao e a epoca.
+            bool nat = natal, rev = reveillon;
+            natal = false; reveillon = false;
+            n = es_abertas(0, ab);
+            CONFERE(es_lugar(ab, n, FT_NATAL, -1) < 0 && es_lugar(ab, n, FT_VERDE, -1) == 0, "fora da epoca, o feltro de Natal nao aparece");
+            natal = true;
+            n = es_abertas(0, ab);
+            CONFERE(es_lugar(ab, n, FT_NATAL, -1) >= 0, "na epoca, aparece");
+            natal = nat; reveillon = rev;
+        }
         estilo_tecla(KEY_UP);
-        CONFERE(es_foco / ES_LIN == ES_MOLDURA, "para cima, da primeira linha: a da moldura (%d)", es_foco);
+        CONFERE(es_foco / ES_LIN == ES_MOLDURA && moldura_ganha_de(&perfis[0], es_foco % ES_LIN), "para cima, da primeira linha: a da moldura, numa aberta (%d)", es_foco);
         es_foco = ES_MOLDURA * ES_LIN;
         estilo_tecla(KEY_RIGHT);
-        CONFERE(es_foco % ES_LIN == MOL_CRUPIE && moldura_atual() == MOL_NENHUMA, "a do Crupie, fechada: o foco vai, a moldura nao");
-        estilo_tecla(KEY_RIGHT);
-        CONFERE(es_foco % ES_LIN == MOL_DONA && moldura_atual() == MOL_DONA && perfis[0].cq_reserva[1] == MOL_DONA, "a da Dona, ganha: em uso");
+        CONFERE(es_foco % ES_LIN == MOL_DONA && moldura_atual() == MOL_DONA && perfis[0].cq_reserva[1] == MOL_DONA,
+                "para a direita: pula as fechadas, a da Dona em uso (%d)", es_foco % ES_LIN);
         dado_desenha();
-        es_foco = ES_MOLDURA * ES_LIN + MOL_NOEL; estilo_tecla('u');      // o clique (ou o toque) numa fechada
-        CONFERE(moldura_atual() == MOL_DONA, "o clique na fechada nao troca");
+        estilo_tecla(KEY_RIGHT);
+        CONFERE(es_foco % ES_LIN == MOL_NENHUMA && moldura_atual() == MOL_NENHUMA, "de novo: da a volta, nenhuma");
+        estilo_tecla(KEY_LEFT);
+        CONFERE(es_foco % ES_LIN == MOL_DONA && moldura_atual() == MOL_DONA, "para a esquerda: a volta ao contrario, a da Dona");
+        es_foco = ES_MOLDURA * ES_LIN + MOL_NOEL; estilo_tecla('u');      // um clique numa fechada (nao ha onde clicar: nem assim)
+        CONFERE(moldura_atual() == MOL_DONA, "a fechada nao entra");
         dado_desenha();
         estilo_tecla(KEY_DOWN);
-        CONFERE(es_foco / ES_LIN == 0, "para baixo, da ultima linha: volta ao feltro");
+        CONFERE(es_foco / ES_LIN == 0 && es_aberto(0, es_foco % ES_LIN), "para baixo, da ultima linha: volta ao feltro, numa aberta");
+        // Cada linha, de ponta a ponta com as setas: so para em abertas, e
+        // volta ao comeco; para cima e para baixo, sempre numa aberta.
+        for (int lin = 0; lin < ES_LINHAS; lin++) {
+            uint8_t ab[ES_LIN];
+            int n = es_abertas(lin, ab);
+            es_foco = lin * ES_LIN + ab[0];
+            bool certo = true;
+            for (int i = 1; i <= n; i++) {
+                estilo_tecla(KEY_RIGHT);
+                certo = certo && es_foco == lin * ES_LIN + ab[i % n] && es_em_uso(lin) == ab[i % n];
+            }
+            estilo_tecla(KEY_LEFT);
+            certo = certo && es_foco == lin * ES_LIN + ab[n - 1];
+            dado_desenha();
+            estilo_tecla(KEY_DOWN);
+            certo = certo && es_foco / ES_LIN == (lin + 1) % ES_LINHAS && es_aberto(es_foco / ES_LIN, es_foco % ES_LIN);
+            CONFERE(certo, "linha %d: as setas so passam pelas abertas (%d)", lin, n);
+            es_foco = lin * ES_LIN + ab[0]; estilo_tecla('u');
+        }
+        moldura_usa(0, MOL_DONA);
         // Guardada no PER9 de sempre, do mesmo tamanho, e lida igual; a que
         // nao foi ganha (um arquivo mexido) nao vale.
         {
@@ -4868,6 +4993,9 @@ int main(void)
             perfil_t copia = perfis[0];
             memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
             CONFERE(!memcmp(&copia, &perfis[0], PERFIL_9_USADO) && moldura_atual() == MOL_DONA && cq_aberta(CQ_EPIDEMIA), "lido igual: a moldura e a Epidemia");
+            CONFERE(perfis[0].cq_reserva[RES_VENCEU] == 3 && perfis[0].cq_reserva[RES_VENCEU + 1] == 0 && perfis[0].cq_reserva[RES_VENCEU + 3] == 200
+                    && moldura_vitorias_de(&perfis[0], MOL_CORINGA) == 200, "e as vitorias contra cada chefe (%d, %d)",
+                    perfis[0].cq_reserva[RES_VENCEU], perfis[0].cq_reserva[RES_VENCEU + 3]);
             perfis[0].cq_reserva[1] = MOL_CORINGA;
             CONFERE(moldura_atual() == MOL_NENHUMA, "a moldura que nao foi ganha nao vale");
             perfis[0].cq_reserva[1] = 77;

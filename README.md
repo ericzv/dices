@@ -156,7 +156,11 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   vem em destaque logo abaixo do nome, numa placa com o cadeado dourado
   ("PARA ABRIR" e a condição na letra grande, com o filete de ouro pulsando);
   tentar escolhê-la (ENTER, o A do controle, o clique ou o toque) só faz a
-  placa tremer e piscar. Na partida, abrir uma
+  placa tremer e piscar. A ficha do Saco de Lixo é de plástico preto, escura
+  e acinzentada como o saco, com as listras encardidas, o brilho do plástico
+  esticado, manchas de chorume na borda e a gosma que escorre do miolo e
+  pinga (o nome dela, na letra, vem num cinza mais claro, para se ler no
+  feltro). Na partida, abrir uma
   bolsa (a sua ou a do oponente) mostra todos os dados dela, sem dizer quais
   já saíram: só a Caixa de Fósforos vê o que ele comprou.
 
@@ -427,22 +431,37 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   de led vermelho respirando devagar; no Natal, Lareira, tijolinho com a brasa
   respirando no ritmo do led, e Pinho com fita). Abrem andar a andar: cada andar tem o
   seu, aberto por quem fecha a run naquela dificuldade.
+  Cada linha da tela só mostra o que o perfil já pode escolher: o que um
+  andar ainda prende, o que está fora da época (os de Natal e de Réveillon)
+  e a moldura que não foi ganha não aparecem, e as setas só passam pelo que
+  está ali. Ao lado do título, a conta do que já abriu: "5 de 13
+  desbloqueados" ("desbloqueadas" na mesa e na moldura).
   A quarta linha da tela é a **moldura do retrato**: "nenhuma" (a de latão,
-  de sempre) e as cinco dos chefes - a do Crupiê (feltro verde, filete de
-  latão e uma ficha em cada canto), a da Dona (veludo vinho, pérolas e
-  rosas), a do Barão (ouro, com a coroa e rubis), a do Coringa (arlequim
-  roxo e ouro, com guizos) e a do Papai Noel (bengala doce, neve e
-  azevinho). Cada uma se ganha vencendo o chefe dela no Nível 10 e levando
-  todas as rodadas da partida: nenhuma perdida, nenhuma empatada, nenhuma de
-  que você correu (a rodada de que o oponente corre é sua); a do Papai Noel,
-  só em dezembro, quando ele senta no lugar do Barão. Ganha, desce o aviso e
-  ela vem num card de novidade; a fechada aparece apagada, com o cadeado, e
-  diz como se ganha. A escolhida vai em volta do retrato do perfil onde ele
-  aparecer: na faixa da mesa (no Desafiante e com dois na mesma mesa), na
+  de sempre, que fica sempre à mão) e as cinco dos chefes - a do Crupiê
+  (feltro verde, filete de latão e uma ficha em cada canto), a da Dona
+  (veludo vinho, pérolas e rosas), a do Barão (ouro, com a coroa e rubis), a
+  do Coringa (arlequim roxo e ouro, com guizos) e a do Papai Noel (bengala
+  doce, neve e azevinho). As dos quatro chefes se ganham por **partidas
+  vencidas** contra cada um no Desafiante, em qualquer nível: a do Crupiê na
+  5ª vitória sobre ele, a da Dona do Salão na 7ª, a do Barão na 9ª e a do
+  Coringa na 10ª. Conta a partida vencida (não importa quantas rodadas você
+  perdeu nela), uma vez, no fim dela; a perdida não conta, e a partida
+  contra o Papai Noel não soma na conta do Barão. A linha da moldura mostra
+  quanto falta: "vitórias: Crupiê 3 de 5 · Dona 0 de 7 · ...". A do Papai
+  Noel segue como era: só em dezembro, quando ele senta no lugar do Barão,
+  vencendo-o no Nível 10 e levando todas as rodadas da partida - nenhuma
+  perdida, nenhuma empatada, nenhuma de que você correu (a rodada de que o
+  oponente corre é sua). Ganha, desce o aviso e ela vem num card de novidade
+  ("Você venceu o Crupiê 5 vezes..."); não entra sozinha no retrato: quem
+  escolhe é você, na tela de Estilo. A escolhida vai em volta do retrato do
+  perfil onde ele aparecer: na faixa da mesa (no Desafiante e com dois na
+  mesma mesa, no lugar do aro azul ou rosa do jogador), na
   tela dos perfis, na foto da run campeã e na escolha dos dois jogadores. O
-  visitante e os oponentes ficam com a moldura de sempre. As molduras ganhas
-  e a escolhida ficam guardadas no perfil, no mesmo arquivo de antes ("PER9",
-  do mesmo tamanho): um jogo mais velho o abre e regrava sem perder nada.
+  visitante e os oponentes ficam com a moldura de sempre. As molduras ganhas,
+  a escolhida e as vitórias contra cada chefe ficam guardadas no perfil, no
+  mesmo arquivo de antes ("PER9", do mesmo tamanho): um jogo mais velho o
+  abre e regrava sem perder nada. As vitórias de antes desta conta não
+  ficaram guardadas (ela começa do zero); a moldura já ganha continua ganha.
   Os oponentes têm o material do nível deles (os chefes, obsidiana); os dados
   especiais têm um desenho só. Vencer a
   run abre a dificuldade seguinte (são 11: a Normal e 10 níveis, uma coisa

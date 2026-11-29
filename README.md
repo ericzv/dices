@@ -345,11 +345,12 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   também agem: os do pouso — Massinha, Barro, Chiclete, Xerox e o contágio
   do Infectado — assim que o dado cai, os outros no fim (a bolha do
   Impermeável, da rodada seguinte em diante); cada Remendo vizinho soma 2
-  ao número do lado dela; a Casca de Banana, a Coleira, a armadilha da
-  Ratoeira, os outros que mexem no lance, o Patinho Feio, a Dupla Face, o
-  Holográfico, a Purpurina, o Carimbo e outra Moldura, não), o Xerox (o adesivo do lado oposto ganha uma cópia, para
-  sempre, em outro dado seu), a Coleira (o oponente que roubar ou
-  anular o dado com um ataque perde 4 no placar; o ataque acontece) e o
+  ao número do lado dela; os outros que mexem no lance, a Casca de Banana,
+  a Coleira, a armadilha da Ratoeira, o Patinho Feio, a Dupla Face, o
+  Holográfico, a Purpurina, o Carimbo e outra Moldura, não), o Xerox (o
+  adesivo do lado oposto ganha uma cópia, para sempre, em outro dado
+  seu), a Coleira (o oponente que roubar ou anular o dado com um ataque
+  perde 4 no placar; o ataque acontece) e o
   Tíquete de Metrô (com 4 dados válidos na sequência, +5); sete desde o
   começo, os outros abrem nos níveis 1 a 10. Cada adesivo tem
   uma raridade, como os dados, e os da loja saem com os mesmos pesos dos

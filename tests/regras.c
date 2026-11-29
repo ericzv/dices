@@ -5521,7 +5521,6 @@ int main(void)
                     CONFERE(perfis[1].segundos == 12345, "e o tempo foi para a chave (%u)", (unsigned)perfis[1].segundos);
                     perfis[1].segundos = 100;                          // e uma chave com mais que o PERA: fica a chave
                     memcpy(b, "PERA1", 5); hex_de(perfis, sizeof perfis, b + 5); salva_grava("perfis", b);
-                    perfis[1].segundos = 12345;
                     memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
                     CONFERE(perfis[1].segundos == 12345, "a chave com mais que o PERA: fica a chave (%u)", (unsigned)perfis[1].segundos);
                 }

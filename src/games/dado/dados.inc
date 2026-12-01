@@ -82,8 +82,9 @@ enum { D_D2, D_D4, D_D6, D_D8, D_D12, D_D20,
 #define SR_REVES 4                // o Reves: um d4 (o risco e a graca do dado)
 #define SEMENTE_BROTA 12          // a Semente brota com os seus validos somando isto ou mais
 #define SEMENTE_PTS   6           // e o que ela paga, fora de qualquer multiplicador
-// O teto do bonus que o Acumulador guarda.
-#define ACUM_MAX 6
+// O teto do bonus que o Acumulador guarda (dentro de uma partida: a cada
+// partida da run ele recomeca do zero - andamento.inc, zera_acumuladores).
+#define ACUM_MAX 8
 // A Autofagia: tirando isto, pontua tudo o que comeu na partida. O que ela
 // guarda nao tem limite de regra; AUTO_TETO so segura o numero no tamanho
 // do campo (na pratica nao se chega la).
@@ -430,7 +431,7 @@ static const char *TEXTO_MEDIO[D_N] = {
     [D_COBRADOR]        = "Se terminar válido e você começou a rodada com menos fichas que o oponente, pontua +4.",
     [D_DESAFIANTE]      = "Se for o maior dado válido da rodada, seu ou do oponente: +4 no fim.",
     [D_VIDRO]           = "Se tirar 1, quebra: é anulado, anula o dado anterior e sai da bolsa.",
-    [D_ACUMULADOR]      = "Cada vez que entra válido na sequência, guarda +1 de bônus para as próximas vezes (até +6).",
+    [D_ACUMULADOR]      = "Cada vez que entra válido na sequência, guarda +1 de bônus para as próximas vezes (até +8, por partida).",
     [D_SEGURANCA]       = "Se estiver válido, é anulado ou roubado no lugar dos seus outros dados. Sequência inteira válida no fim: +2.",
     [D_BUMERANGUE]      = "Se tirar 1 ou 2, volta e rola de novo, uma vez.",
     [D_GEMEO]           = "Tira o mesmo número do último dado válido da sequência, até 6 (senão, rola normalmente).",
@@ -597,7 +598,8 @@ static const char *TEXTO_CAT[D_N] = {
     [D_VIDRO]           = "Oito lados. Tirando 1, quebra: é anulado, anula também o último dado válido seu e sai da sua bolsa "
                           "para sempre.",
     [D_ACUMULADOR]      = "Oito lados. Cada vez que entra válido na sequência, guarda +1 de bônus para as próximas vezes, até "
-                          "+6. O bônus fica com ele de rodada em rodada e soma ao número que tirou, se ele terminar válido.",
+                          "+8. O bônus fica com ele de rodada em rodada e soma ao número que tirou, se ele terminar válido. "
+                          "A cada partida, volta a zero.",
     [D_SEGURANCA]       = "Quatro lados. Se o oponente anular ou roubar um dado seu e o Segurança estiver válido, quem é "
                           "anulado ou roubado é o Segurança, e o outro dado fica. Se ele e todos os outros dados da sua "
                           "sequência terminarem válidos, pontua +2 no fim da rodada. Preso pela Âncora, ele leva o golpe e "
@@ -973,7 +975,7 @@ static const visual_t VISUAL[D_N] = {
     [D_COBRADOR]   = { V_AGUA,    V_AGUA, 16,   V_AGUA, 55,     V_VERDE, 60,   V_TERRA, 55 },    // o papel-moeda: o guilhoche, a roseta e o picote
     [D_DESAFIANTE] = { V_VERM,    0, 0,         V_OURO, 100,    V_VERM, 100,   V_SANGUE, 100 },
     [D_VIDRO]      = { V_CEU,     V_CEU, 52,    V_BRANCO, 85 },
-    [D_ACUMULADOR] = { V_LATAO,   V_LATAO, 60,  V_LATAO, 100 },                                  // o latao martelado; as seis casas vem por cima
+    [D_ACUMULADOR] = { V_LATAO,   V_LATAO, 60,  V_LATAO, 100 },                                  // o latao martelado; as oito casas vem por cima
     [D_SEGURANCA]  = { V_NOITE,   0, 0,         V_AZUL, 50 },
     [D_BUMERANGUE] = { V_TERRA,   V_TRIGO, 25,  V_TRIGO, 100,   RGB(238, 230, 212), 100, V_OURO, 100 },
     [D_GEMEO]      = { V_AGUA,    0, 0,         V_AGUA, 100 },

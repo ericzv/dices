@@ -87,7 +87,7 @@ static const bolsa_t BOLSA[B_N] = {
     // um ja com um Infectado num lado sorteado (bolsa_monta_run).
     [B_LIXO]     = { "Saco de Lixo", "Cada dado começa com um adesivo Infectado num lado.",
                      "As lojas não vendem adesivos nem pacotes de adesivos, só dados e pacotes de dados.", "",
-                     "Conquista Epidemia: tenha adesivo em todos os lados de todos os dados da bolsa.", RGB(122, 134, 62),
+                     "Conquista Epidemia: tenha adesivo em todos os lados de todos os dados da bolsa.", RGB(158, 170, 142),   // (a letra: um cinza doente; a ficha e de plastico preto - ficha_cor)
                      { X6(D_D6), X4(D_D4), D_D2, D_D2, D_D8, 0xFF } },
 };
 #undef X6
@@ -535,15 +535,76 @@ static void elipse(int cx, int cy, int rx, int ry, uint16_t c)
         gfx_rect(cx - w, cy + y, 2 * w + 1, 1, c);
     }
 }
+// A cor da ficha: a da bolsa. A do Saco de Lixo e o plastico preto do saco,
+// escuro e acinzentado (a cor da bolsa, mais clara, fica para a letra, que no
+// feltro escuro nao se leria).
+#define LIXO_PLASTICO RGB(50, 52, 58)
+static uint16_t ficha_cor(int b) { return b == B_LIXO ? LIXO_PLASTICO : BOLSA[b].cor; }
+// A sujeira da ficha do Saco de Lixo, por cima dela (centro em (cx, y), raio
+// r, o miolo de marfim com raio rc): o brilho de plastico amassado na borda,
+// de cima e da esquerda (a luz nao gira); as manchas de chorume, que giram
+// com a ficha; e a gosma que escorre do miolo e pinga (t < 0: parada). Na
+// ficha pequena, so o brilho e um fio de gosma. Meia duzia de pixels.
+static void ficha_lixo_sujeira(int cx, int y, int r, int rc, float sx, float giro, float t, int cinza)
+{
+    static const uint16_t BRILHO = RGB(168, 174, 186), BRILHO2 = RGB(96, 100, 112), MANCHA = RGB(98, 88, 40),
+                          MANCHA2 = RGB(122, 134, 62), GOSMA = RGB(88, 152, 84), GOSMA2 = RGB(150, 214, 124);
+#define LX(c) fb_ap(cinza ? cor_cinza(c, cinza) : (c))
+    bool grande = r >= 24;
+    if (r < 12) return;                                   // a miuda (a Colecao): so a cor
+    // O brilho: dois riscos curtos na borda, como o plastico esticado.
+    float rb = grande ? r - 3.5f : r - 1.5f;
+    for (int k = 0; k < (grande ? 9 : 4); k++) {
+        float a = 3.55f + k * (grande ? 0.075f : 0.13f);
+        bool meio = k > 1 && k < (grande ? 7 : 3);
+        gfx_pixel(cx + (int)lroundf(cosf(a) * rb * sx), y + (int)lroundf(sinf(a) * rb), LX(meio ? BRILHO : BRILHO2));
+        if (grande && meio) gfx_pixel(cx + (int)lroundf(cosf(a) * (rb - 1) * sx), y + (int)lroundf(sinf(a) * (rb - 1)), LX(BRILHO2));
+    }
+    if (grande) {
+        for (int k = 0; k < 4; k++) {
+            float a = 4.5f + k * 0.08f;
+            gfx_pixel(cx + (int)lroundf(cosf(a) * (r - 5.5f) * sx), y + (int)lroundf(sinf(a) * (r - 5.5f)), LX(BRILHO2));
+        }
+        // As manchas, entre as listras: giram com a ficha.
+        static const float ONDE[3] = { 0.52f, 2.62f, 4.71f };
+        for (int k = 0; k < 3; k++) {
+            float a = giro + ONDE[k];
+            int mx = cx + (int)lroundf(cosf(a) * (r - 4.5f) * sx), my = y + (int)lroundf(sinf(a) * (r - 4.5f));
+            gfx_rect(mx - 2, my - 1, 4, 3, LX(MANCHA));                       // a mancha, com o escorrido embaixo
+            gfx_rect(mx - 1, my - 2, 2, 1, LX(MANCHA));
+            gfx_rect(mx - (k & 1), my + 2, 1, 2 + (k == 1), LX(MANCHA));
+            gfx_rect(mx - 1, my - 1, 2, 1, LX(MANCHA2));                      // e o molhado dela
+            gfx_pixel(mx + 1, my, LX(k == 2 ? GOSMA : MANCHA2));
+        }
+        // No marfim do miolo, uns respingos.
+        gfx_rect(cx + (int)lroundf((rc - 4) * sx), y - rc / 2, 2, 1, LX(MANCHA2));
+        gfx_pixel(cx - (int)lroundf((rc - 3) * sx), y + rc / 3, LX(MANCHA));
+        gfx_pixel(cx - (int)lroundf((rc - 5) * sx), y + rc / 3 + 2, LX(MANCHA2));
+    }
+    // A gosma: escorre da beira de baixo do miolo, estica e pinga.
+    int gx = cx + (int)lroundf((grande ? 5 : 2) * sx), gy = y + rc - (grande ? 2 : 1), chao = y + r - 2;
+    float q = t < 0 ? 1.2f : fmodf(t, 3.2f);
+    int comp = grande ? 3 + (int)(q < 2.2f ? q * 1.6f : 1) : 2 + (q > 1.1f && q < 2.2f);
+    if (gy + comp > chao) comp = chao - gy;
+    if (grande) gfx_rect(gx - 1, gy, 3, 2, LX(GOSMA));     // a poca de onde ela sai
+    gfx_rect(gx, gy, 1, comp, LX(GOSMA));
+    gfx_pixel(gx, gy + comp - 1, LX(GOSMA2));              // a ponta, gorda de luz
+    if (grande && sx > 0.6f) gfx_pixel(gx + 1, gy + comp - 1, LX(GOSMA));
+    if (grande && t >= 0 && q >= 2.2f) {                   // o pingo solto, caindo ate a beira
+        int py = gy + 4 + (int)((q - 2.2f) * 14);
+        if (py < chao + 1) gfx_pixel(gx, py, LX(GOSMA2));
+    }
+#undef LX
+}
 static void ficha_bolsa_viva(int cx, int cy, int r, int b, float sobe, float giro, bool foco, bool fechada,
                              float sx, float t_ic, float t_cad, float viva)
 {
-    uint16_t cor = BOLSA[b].cor;
+    uint16_t cor = ficha_cor(b);
     int cinza = viva >= 1 ? 0 : (int)lroundf((1 - (viva < 0 ? 0 : viva)) * 100);
     if (fechada) cor = gfx_mistura(cor, C_BARRA, 72);
     else if (cinza) cor = cor_cinza(cor, cinza);
     cor = fb_ap(cor);
-    uint16_t listra = fb_ap(fechada ? C_EBANO_B : C_MARFIM_S);
+    uint16_t listra = fb_ap(fechada ? C_EBANO_B : b == B_LIXO ? gfx_mistura(C_MARFIM_S, LIXO_PLASTICO, 38) : C_MARFIM_S);   // (as do Saco de Lixo, encardidas)
     int y = cy - (int)lroundf(sobe * 6);
     int rx = (int)lroundf(r * sx);
     if (sx > 0.95f) ficha_sombra(cx + 2, cy + 4, r - (int)lroundf(sobe * 2));   // a sombra no feltro
@@ -586,6 +647,7 @@ static void ficha_bolsa_viva(int cx, int cy, int r, int b, float sobe, float gir
         icone_bolsa_em(b, cx, y, e, sx, -1, 1, 88);       // a silhueta, quase apagada
         cadeado_em(cx, y + 2, 1, t_cad);
     } else {
+        if (b == B_LIXO) ficha_lixo_sujeira(cx, y, r, rc, sx, giro, t_ic, cinza);
         ic_cinza = cinza;
         icone_bolsa_em(b, cx, y, e, sx, t_ic, 1, cinza / 4);
         ic_cinza = 0;

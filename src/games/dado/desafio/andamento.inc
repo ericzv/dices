@@ -554,7 +554,7 @@ static void des_nova_run(void)
 
 // Monta a mesa de uma partida da run e comeca a primeira rodada. A mesma mesa,
 // recomecada (quem saiu no meio e voltou), sorteia do mesmo jeito.
-// O Acumulador (e a Furia) guarda o bonus so dentro de uma partida: a cada
+// O Acumulador (e a Furia, a Autofagia, o Previsivel e o Balao) guarda o bonus so dentro de uma partida: a cada
 // partida da run ele recomeca do zero; o ciclo cosmico recomeca da Estrela. A Onda e os Tres Patinhos levam a
 // contagem de uma partida para a outra. O Adesivado que se encheu na partida
 // (o Infectado e o Barro tambem colam nele) vira o Mais Adesivado, como na

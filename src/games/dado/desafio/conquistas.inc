@@ -311,9 +311,10 @@ static void moldura_ganha(int m)
     if (n_cq_avisos < CQ_FILA) cq_avisos[n_cq_avisos++] = (uint8_t)(MOL_AVISO + m);
     mol_cards |= (uint8_t)(1u << m);
     if (n_cq_avisos == 1) { t_cq_aviso = 0; som_toca(SOM_NOVIDADE); }
-    char como[160];
+    char como[160], feito[120];
     moldura_como(m, como, sizeof como);
-    reg_conquista(NOME_MOLDURA[m], como, "");
+    moldura_feito(m, feito, sizeof feito);
+    reg_conquista(NOME_MOLDURA[m], como, feito);
 }
 
 // A rodada: comeca limpa (nova_rodada) e, montada a mesa, passa a juntar as
@@ -451,14 +452,13 @@ static bool cq_rola(int t)
 
 // A partida: o que se conta ate o fim dela (cq_partida_fim soma no perfil).
 static int  cq_min_fichas, cq_seguidas, cq_rod_partida, cq_cheias_partida;
-static int  cq_venc_partida;             // as rodadas que voce levou (a moldura do chefe: todas)
 static bool cq_por1_v, cq_por1_p, cq_viuva_partida, cq_atras_ultima;
 static int  cq_por1[4];                  // os placares: a vitoria por 1 (seu, dele) e a derrota por 1 (o motivo do Sorte/Reves)
 static int  cq_compras_loja;            // o que ja se comprou nesta loja (Cartola)
 static void cq_partida_comeca(void)
 {
     cq_min_fichas = 1 << 20;
-    cq_seguidas = cq_rod_partida = cq_cheias_partida = cq_venc_partida = 0;
+    cq_seguidas = cq_rod_partida = cq_cheias_partida = 0;
     cq_por1_v = cq_por1_p = cq_viuva_partida = cq_atras_ultima = false;
 }
 
@@ -609,7 +609,6 @@ static void cq_rodada(int w, int pote_levado, bool correu)
     }
     // O que a partida guarda para o fim.
     cq_rod_partida++;
-    if (venci) cq_venc_partida++;                // (o empate e a rodada de que voce correu nao contam)
     if (val >= FILA_NORMAL) cq_cheias_partida++;
     if (J[0].fichas < cq_min_fichas) cq_min_fichas = J[0].fichas;
     cq_atras_ultima = fichas_ini[0] < fichas_ini[1];
@@ -618,12 +617,6 @@ static void cq_rodada(int w, int pote_levado, bool correu)
 // A pedra negativa se partiu na sua mao: o Dado Misterioso (partida.inc).
 static void cq_misterioso(void) { cq_abre_m(CQ_MISTERIOSO, 0, "jogou um Quebrado de número negativo"); }
 
-// A partida que da a moldura do chefe: no ultimo nivel, com todas as rodadas
-// jogadas vencidas (e pelo menos uma).
-static bool moldura_limpa(int dificuldade, int rodadas, int vencidas)
-{
-    return dificuldade >= N_NIVEIS && rodadas > 0 && vencidas == rodadas;
-}
 // O fim da partida (des_resultado): os feitos de partida e os contadores.
 static void cq_partida_fim(const no_t *no, bool venceu)
 {
@@ -649,9 +642,13 @@ static void cq_partida_fim(const no_t *no, bool venceu)
         if (J[0].perdidas >= CQ_RANCOR_PERDAS) cq_abre_m(CQ_RANCOR, 0, "perdeu %d rodadas e venceu a partida", J[0].perdidas);
         if (chefe && cq_rod_partida <= CQ_BOLSO_RODADAS) cq_abre_m(CQ_RELOGIO_BOLSO, 0, "venceu %s em %d rodadas", quem, cq_rod_partida);
         if (chefe && cq_atras_ultima) cq_abre_m(CQ_RELOGIO, 0, "venceu %s: estava atrás antes da última rodada", quem);
-        // A moldura de retrato do chefe: no ultimo nivel, levando todas as
-        // rodadas da partida (nenhuma perdida, nenhuma empatada).
-        if (chefe && moldura_limpa(run.dificuldade, cq_rod_partida, cq_venc_partida)) moldura_ganha(moldura_do_chefe(c, no->perso));
+        // A moldura de retrato do chefe: mais uma partida vencida contra ele,
+        // em qualquer nivel, ate as vezes dele (MOL_VEZES). A partida contra o
+        // Papai Noel soma na conta dele, nao na do Barao.
+        if (chefe) {
+            int m = moldura_do_chefe(c, no->perso);
+            if (moldura_conta_vitoria(p, m)) moldura_ganha(m);
+        }
     }
     for (int k = 0; k < CQ_N; k++)               // os contadores que fecharam
         if (CONQ[k].alvo && cq_conta_de(p, k) >= CONQ[k].alvo)

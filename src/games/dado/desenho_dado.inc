@@ -912,7 +912,7 @@ static int desenho_interno(int tipo, float u, float v, float s)
         float a = atan2f(y, x) / 6.2832f * 24;
         return fr(a) < 0.5f ? LUZ(1, luz) : LUZ(2, luz - 0.05f);
     }
-    case D_ACUMULADOR: {                          // latao martelado: as covinhas do martelo na face toda, o miolo polido para o numero (as seis cargas vem por cima)
+    case D_ACUMULADOR: {                          // latao martelado: as covinhas do martelo na face toda, o miolo polido para o numero (as oito cargas vem por cima)
         float x = u - 0.08f, y = v - 0.08f, g = face_g(8, u, v, NULL);
         float base = 0.20f - (x + y) * 0.40f, amp = fminf(1, fmaxf(0, (g - 0.26f) / 0.16f));
         if (amp <= 0) return LUZ(1, base + 0.05f);
@@ -3341,7 +3341,7 @@ static void marca_ret(float ox, float oy, float hw, float hh, uint16_t c)
 static int esp_marca(float t) { return t < 12 ? 1 : (int)(t / 11); }
 
 // Por cima do corpo: as tres caixinhas com o 7 do Jackpot (embaixo do
-// dado), as seis casas do Acumulador (acesas: o bonus guardado) e a
+// dado), as oito casas do Acumulador (acesas: o bonus guardado) e a
 // rachadura do Quebrado.
 static void marca_por_cima(int tipo, float r, uint16_t corpo, bool zerado)
 {
@@ -3362,10 +3362,13 @@ static void marca_por_cima(int tipo, float r, uint16_t corpo, bool zerado)
         }
     }
     if (tipo == D_ACUMULADOR) {
-        int n = marca_nivel < 0 ? 0 : (marca_nivel > 6 ? 6 : marca_nivel);
-        static const float P[6][2] = { {0,-0.74f}, {0.56f,-0.3f}, {0.56f,0.3f}, {0,0.74f}, {-0.56f,0.3f}, {-0.56f,-0.3f} };
-        int pr = (int)(0.08f * t + 0.8f);
-        for (int i = 0; i < 6; i++) {
+        int n = marca_nivel < 0 ? 0 : (marca_nivel > ACUM_MAX ? ACUM_MAX : marca_nivel);
+        // As oito casas em volta do numero, acendendo no sentido do relogio a partir de cima.
+        // (As diagonais mais para dentro: o d8 e um losango, |x| + |y| <= 1.18.)
+        static const float P[ACUM_MAX][2] = { {0,-0.76f}, {0.42f,-0.44f}, {0.64f,0}, {0.42f,0.44f},
+                                              {0,0.76f}, {-0.42f,0.44f}, {-0.64f,0}, {-0.42f,-0.44f} };
+        int pr = (int)(0.07f * t + 0.8f);
+        for (int i = 0; i < ACUM_MAX; i++) {
             int x = MX(P[i][0] * t, P[i][1] * t), y = MY(P[i][0] * t, P[i][1] * t);
             gfx_disco(x, y, pr + 1, gfx_mistura(corpo, C_BARRA, 30));
             gfx_disco(x, y, pr, i < n ? RGB(238, 162, 74) : gfx_mistura(corpo, C_BARRA, 12));

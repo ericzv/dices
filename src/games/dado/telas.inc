@@ -1098,8 +1098,8 @@ static void desenha_premio(void)
         int linhas = (p->n_col + g.por - 1) / g.por, ty = TIRA_Y + (int)(linhas * 52 * f) + 24;
         if (ty < 236) ty = 236;              // o nome do dado logo abaixo da grade
         txt_c(GFX_W / 2, ty, TIPO[tc].nome, cor_dado(tc), true);
-        txt_c(GFX_W / 2, ty + 22, t_tira > 0 ? "some para sempre" : TEXTO_MEDIO[tc],
-              t_tira > 0 ? C_VINHO_CLR : C_MARFIM_S, false);
+        txt_c_duas(GFX_W / 2, ty + 22, t_tira > 0 ? "some para sempre" : TEXTO_MEDIO[tc],   // (a comprida, em duas linhas)
+                   t_tira > 0 ? C_VINHO_CLR : C_MARFIM_S, LARG_TEXTO);
         return;
     }
 

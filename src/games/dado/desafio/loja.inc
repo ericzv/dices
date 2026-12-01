@@ -1356,8 +1356,8 @@ static void lj_desenha_tirando(void)
     int linhas = (run.n_col + g.por - 1) / g.por, ty = LJ_TIRA_Y + (int)(linhas * 52 * f) + 22;
     if (ty < 236) ty = 236;
     txt_c(GFX_W / 2, ty, TIPO[tc].nome, cor_dado(tc), true);
-    txt_c(GFX_W / 2, ty + 22, estourou || t_lj_tira > 0 ? "saiu da bolsa para sempre" : TEXTO_MEDIO[tc],
-          estourou || t_lj_tira > 0 ? C_VINHO_CLR : C_MARFIM_S, false);
+    txt_c_duas(GFX_W / 2, ty + 22, estourou || t_lj_tira > 0 ? "saiu da bolsa para sempre" : TEXTO_MEDIO[tc],   // (a comprida, em duas linhas)
+               estourou || t_lj_tira > 0 ? C_VINHO_CLR : C_MARFIM_S, LARG_TEXTO);
     lj_flutuantes();
     botao_clique(MESA_X1 - 10, MESA_Y0 + 8, "voltar", KEY_BKSP);
     rodape_run("setas escolhem  ·  ENTER tira para sempre  ·  I detalhes  ·  BACKSPACE volta");

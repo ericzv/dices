@@ -164,15 +164,22 @@ static bool ad_fila_tem(int j, int k, int a)
 {
     return a && (ad_fila(j, k) == a || ad_oposto_fila(j, k) == a || ad_moldura_fila(j, k, 0) == a || ad_moldura_fila(j, k, 1) == a);
 }
+// Quantos adesivos a agem no dado k de j (o de cima, o de baixo pela Dupla
+// Face, os vizinhos pela Moldura): duas Cascas vizinhas da Moldura sao duas.
+static int ad_fila_conta(int j, int k, int a)
+{
+    if (!a) return 0;
+    return (ad_fila(j, k) == a) + (ad_oposto_fila(j, k) == a) + (ad_moldura_fila(j, k, 0) == a) + (ad_moldura_fila(j, k, 1) == a);
+}
 // A Casca de Banana: quantas o jogador r tem na mesa (a de baixo da Dupla Face
-// conta; carimbada, duas), no maximo quatro. A primeira faz o 4o dado do
+// e as vizinhas da Moldura contam, cada uma; carimbada, duas), no maximo quatro. A primeira faz o 4o dado do
 // oponente escorregar; a segunda, o 3o tambem; a terceira, o 2o; a quarta, o 1o.
 #define CASCA_DADO 3                 // o 4o dado: e nele que a casca age sempre
 static int cascas_de(int r)
 {
     int n = 0;
     for (int k = 0; k < F[r].lancados && k < N_FILA; k++)
-        if (ad_fila_tem(r, k, AD_CASCA)) n += 1 + (k > 0 && ad_fila_tem(r, k - 1, AD_CARIMBO));
+        n += ad_fila_conta(r, k, AD_CASCA) * (1 + (k > 0 && ad_fila_tem(r, k - 1, AD_CARIMBO)));
     return n > CASCA_DADO + 1 ? CASCA_DADO + 1 : n;
 }
 // Em qual casca do oponente o dado k de j escorrega (0: a primeira, na ordem
@@ -191,7 +198,7 @@ static int casca_dado(int r, int n)
 {
     for (int k = 0; k < F[r].lancados && k < N_FILA && n >= 0; k++)
         if (ad_fila_tem(r, k, AD_CASCA)) {
-            n -= 1 + (k > 0 && ad_fila_tem(r, k - 1, AD_CARIMBO));
+            n -= ad_fila_conta(r, k, AD_CASCA) * (1 + (k > 0 && ad_fila_tem(r, k - 1, AD_CARIMBO)));
             if (n < 0) return k;
         }
     return -1;

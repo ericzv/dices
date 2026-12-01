@@ -354,6 +354,16 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
 
 // Um adesivo a do dado k de j agindo no fim (primeira: nao e a repeticao do
 // Carimbo; so a primeira conta para a Purpurina e serve ao Holografico).
+// Ha uma Ratoeira agindo no dado k de j antes da vez q (0: a de cima, 1: a de
+// baixo pela Dupla Face, 2-3: as vizinhas da Moldura)?
+static bool rato_antes(int j, int k, int q)
+{
+    for (int i = 0; i < q && i < 4; i++) {
+        int x = i == 0 ? ad_fila(j, k) : i == 1 ? ad_oposto_fila(j, k) : ad_moldura_fila(j, k, i - 2);
+        if (x == AD_RATOEIRA) return true;
+    }
+    return false;
+}
 static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
                    int *fonte, int *qual, int *n_fonte, int *agiram)
 {
@@ -388,7 +398,9 @@ static bool age_um(desfecho_t *d, int j, int k, int a, bool gera, bool primeira,
     }
     if (!ad_age(d, j, k, k, a, gera, false)) return false;
     if (primeira) {
-        if (a != AD_RATOEIRA || !(d->rato_bits[j] >> k & 1)) (*agiram)++;   // a que desarmou ja contou
+        // A Ratoeira que desarmou ja contou (a primeira do dado); a outra
+        // vizinha da Moldura pagou o queijo dela e conta tambem.
+        if (a != AD_RATOEIRA || !(d->rato_bits[j] >> k & 1) || rato_antes(j, k, age_vez / 2)) (*agiram)++;
         corrente_elos[*n_fonte] = (uint8_t)(a == AD_CORRENTE ? corrente_pagou : 0);
         fonte[*n_fonte] = k; qual[(*n_fonte)++] = a;
     }

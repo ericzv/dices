@@ -1196,7 +1196,7 @@ static void lanca_proximo(void)
             w->reflete = false;
             w->valor = val;
             w->x = v->x + (v->x < GFX_W / 2 ? 1 : -1) * (q ? 140 : 100);
-            w->y = v->y + (q ? 24 : -24);
+            w->y = v->y + (v->y > CENTRO ? -1 : 1) * (q ? 30 : 12);   // para dentro da mesa (nunca na borda)
             w->vx = -v->vx * (q ? 0.6f : 0.7f) + frnd(-60, 60);
             w->vy = v->vy * frnd(0.8f, 1.0f);
             w->spin = q ? v->spin : -v->spin;
@@ -1270,7 +1270,7 @@ static bool ad_etapa_passo(float dt)
     // novo; o lance que o Post-it descartou fica onde parou.
     for (int i = 0; i < n_voo; i++) {
         voo_t *w = &voo[i];
-        if (w->fantasma && !v->menor2) continue;
+        if (w->fantasma && (!v->menor2 || i >= 2)) continue;   // (os do Post-it, do 3o em diante, ficam)
         w->parado = false;
         w->pouso = w->t_assenta = 0;
         w->t_face = 0;

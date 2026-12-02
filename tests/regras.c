@@ -7830,6 +7830,27 @@ int main(void)
             fant += n_voo == 2 && voo[1].fantasma && voo[1].valor <= F[0].valor[1];
         }
         CONFERE(fant == 200, "Post-it: o lance descartado fica de fantasma (%d de 200)", fant);
+        // O Viciado com o Post-it: quatro dados na mesa - o que fica, o menor
+        // dele e os dois do lance descartado, fantasmas, dentro da mesa.
+        {
+            peca_t g5 = J[0].col[5];
+            J[0].col[5] = (peca_t){ .tipo = D_VICIADO };
+            int quatro = 0;
+            for (int i = 0; i < 200; i++) {
+                limpa();
+                vez = 0;
+                joga_ad(0, 3, 1);
+                F[0].idx[1] = 5; F[0].tipo[1] = D_VICIADO; F[0].n = 2;
+                lanca_proximo();
+                bool ok = n_voo == 4;
+                for (int q = 1; q < n_voo; q++)
+                    ok &= voo[q].fantasma && voo[q].valor <= F[0].valor[1] && voo[q].y >= MESA_Y0 + R_DADO && voo[q].y <= MESA_Y1 - R_DADO;
+                quatro += ok;
+            }
+            CONFERE(quatro == 200, "Post-it no Viciado: os quatro dados, os tres de fora fantasmas e dentro da mesa (%d de 200)", quatro);
+            J[0].col[5] = g5;
+            n_voo = 0;
+        }
         n_voo = 0;
         J[0].col[7] = (peca_t){ .tipo = D_D8 };
         limpa();

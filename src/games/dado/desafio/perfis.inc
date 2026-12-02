@@ -515,6 +515,7 @@ static const abre_t ABRE_ADESIVO[AD_N] = {
     [AD_RATOEIRA] = { 8, CH_CRUPIE }, [AD_VELCRO] = { 8, CH_DONA }, [AD_BUSSOLA] = { 8, CH_BARAO }, [AD_NOTA_DEZ] = { 8, CH_CORINGA },   // Nivel 8
     [AD_BIS] = { 9, CH_CRUPIE }, [AD_BARRO] = { 9, CH_DONA }, [AD_HOLOGRAFICO] = { 9, CH_BARAO }, [AD_CARIMBO] = { 9, CH_CORINGA },   // Nivel 9
     [AD_ETIQUETA] = { 10, CH_CRUPIE }, [AD_CHICLETE] = { 10, CH_DONA }, [AD_DUPLA] = { 10, CH_BARAO }, [AD_BILHETE] = { 10, CH_CORINGA },   // Nivel 10
+    [AD_SUJEIRA] = { 9, CH_DONA },               // (nao se vende: abre com o Barro, na Colecao)
 };
 // Os amuletos: a Dona traz um em cada nivel.
 static const uint8_t NIVEL_AMULETO[A_N] = {

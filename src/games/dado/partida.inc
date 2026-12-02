@@ -1036,6 +1036,7 @@ static void lanca_proximo(void)
     int fora;                                // o giro do Piao (ou o quique da Gelatina) que ficou de fora (so na IA)
     lance_t l = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora);
     int postit = -1;                         // o lance que o Post-it (ou a Casca) descartou
+    int postit_menor = 0;                    // e, no Viciado, o outro dado desse lance (rolou dois tambem)
     bool tem_postit = k > 0 && ad_fila(vez, k - 1) == AD_POSTIT;
     // A Casca de Banana do oponente: no 4o dado (com mais cascas, do 3o, do
     // 2o, do 1o), o lance escorrega - rola duas vezes e fica o menor. A bolha
@@ -1055,17 +1056,17 @@ static void lanca_proximo(void)
     if (tem_postit) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
         if (l2.x > l.x) { lance_t c = l; l = l2; l2 = c; }
-        postit = l2.x;
+        postit = l2.x; postit_menor = l2.menor;
         som_toca(som_adesivo(AD_POSTIT));
     } else if (tem_bussola && casca != 1) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
-        if (ad_no_lado(pc, l2.lado) || l2.x > l.x) { postit = l.x; l = l2; }
-        else postit = l2.x;
+        if (ad_no_lado(pc, l2.lado) || l2.x > l.x) { postit = l.x; postit_menor = l.menor; l = l2; }
+        else { postit = l2.x; postit_menor = l2.menor; }
         som_toca(som_adesivo(AD_BUSSOLA));
     } else if (casca == 1) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
         if (l2.x < l.x) { lance_t c = l; l = l2; l2 = c; }
-        postit = l2.x;
+        postit = l2.x; postit_menor = l2.menor;
     }
     f->bonecas[k] = l.bonecas;
     int x = l.x, menor = l.menor, lado = l.lado;
@@ -1180,6 +1181,29 @@ static void lanca_proximo(void)
         voo_zera_lance(w);
         w->face = rola_v(lados);
         n_voo = 2;
+    }
+    // O Viciado com o Post-it (ou a Casca, ou a Bussola): o outro lance tambem
+    // rolou os seus dois dados - os dois caem ao lado, fantasmas, alem do
+    // menor do lance que ficou (quatro na mesa).
+    if (menor && postit >= 0 && TIPO[t].efeito == EF_VICIADO) {
+        for (int q = 0; q < 2 && n_voo < N_VOO; q++) {
+            int val = q ? postit_menor : postit;
+            if (val <= 0) continue;
+            voo_t *w = &voo[n_voo];
+            *w = *v;
+            w->fantasma = true;
+            w->etapa = 0;
+            w->reflete = false;
+            w->valor = val;
+            w->x = v->x + (v->x < GFX_W / 2 ? 1 : -1) * (q ? 140 : 100);
+            w->y = v->y + (q ? 24 : -24);
+            w->vx = -v->vx * (q ? 0.6f : 0.7f) + frnd(-60, 60);
+            w->vy = v->vy * frnd(0.8f, 1.0f);
+            w->spin = q ? v->spin : -v->spin;
+            voo_zera_lance(w);
+            w->face = rola_v(lados);
+            n_voo++;
+        }
     }
     som_rola_voo(v->tipo, v->dono, v->slot);     // o dado rolando (a moeda girando) ate assentar, no som do acabamento
     t_fase = 0;

@@ -20,7 +20,7 @@ enum { AD_NADA, AD_CHUMBO, AD_REFLEXIVO, AD_CONFETE, AD_ELETRONICO, AD_TRANSPARE
 
 #define AD_SEM_FUNDO 1                          // o Transparente: so o contorno de vidro
 #define FERMENTO_MAX 20
-#define FERMENTO_CADA 2                         // o Fermento: +2, +4, +6... a cada vez
+#define FERMENTO_CADA 1                         // o Fermento: +1, +2, +3... a cada vez (a run inteira)
 #define FIGURINHA_MAX 31                        // as figurinhas que um dado junta (peca_t.figurinha; uma por rodada)
 #define PATINHO_PONTOS 2                        // o Patinho Feio: -2 no lado dele, +2 em outro
 #define SELO_PONTOS 5                           // o que o lacre do Selo paga no proximo lance valendo
@@ -79,7 +79,7 @@ static const adesivo_t ADESIVO[AD_N] = {
     [AD_RASPADINHA]   = { "Raspadinha", "tirando este lado, se terminar", "válido: +10, e o adesivo sai", 2, 0,
                           RGB(206, 180, 218), RGB(252, 248, 236), RGB(54, 36, 74),
                           { "#######", "#..#..#", "#.###.#", "#..#..#", "#.#.#.#", "#######", "......." } },
-    [AD_FERMENTO]     = { "Fermento", "tirando este lado, se válido:", "+2, +4, +6... crescendo a cada vez", 5, 6,
+    [AD_FERMENTO]     = { "Fermento", "tirando este lado, se válido:", "+1, +2, +3... crescendo a cada vez", 5, 6,
                           RGB(238, 162, 74), RGB(246, 222, 132), RGB(56, 32, 20),
                           { "...#...", "..###..", ".#####.", "...#...", "..###..", ".#####.", "#######" } },
     [AD_BIS]          = { "Bis", "tirando este lado: a próxima", "rodada leva +1 dado na sequência", 4, 2,
@@ -499,7 +499,7 @@ static const char *const AD_TEXTO[AD_N] = {
     [AD_LOBO]         = "Tirando este lado: -2 pontos para o oponente.",
     [AD_REMENDO]      = "Este lado tira 2 a mais: um 3 vira 5.",
     [AD_RASPADINHA]   = "Tirando este lado, se o dado terminar válido: +10 pontos, e o adesivo sai do dado.",
-    [AD_FERMENTO]     = "Tirando este lado, se o dado terminar válido: +2, e a cada vez ele cresce (+4, +6...).",
+    [AD_FERMENTO]     = "Tirando este lado, se o dado terminar válido: +1, e a cada vez ele cresce (+2, +3...).",
     [AD_BIS]          = "Tirando este lado: na próxima rodada, a sua sequência leva 1 dado a mais.",
     [AD_MIRA]         = "Tirando este lado, se o dado terminar válido: anula o menor dado válido do oponente.",
     [AD_AVESSO]       = "Tirando este lado, o dado vira para o lado oposto.",

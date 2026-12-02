@@ -306,11 +306,12 @@ static void lista_desbloqueios(int d, int x0, int ly, int x1, int y_max)
             novidade_t it[PEDACO_MAX];
             int ni = pedaco(d, c, it);
             if (!ni) continue;
-            bool ab = chefe_abriu(d, c);
+            bool ab_c = chefe_abriu(d, c);
             int ix = x0 + col, iy = prox;
             linhas++;
-            if (!medindo) gfx_texto(x0, iy - 10, curto_c[c], ab ? C_OURO : C_TEXTO_M, GFX_FINO, false);
+            if (!medindo) gfx_texto(x0, iy - 10, curto_c[c], ab_c ? C_OURO : C_TEXTO_M, GFX_FINO, false);
             for (int i = 0; i < ni; i++) {               // em fluxo: cada um com a largura do seu nome
+                bool ab = ab_c || novidade_do_legado(&it[i]);   // (o que o perfil ja tinha pela tabela de antes: aceso)
                 int v = it[i].v, lin[4], k[4], np = it[i].k == NV_ESTILO ? estilo_partes(v, lin, k) : 1;
                 for (int q = 0; q < np; q++) {
                     char nome[40];
@@ -379,7 +380,7 @@ static void conta_desbloqueios(int d, int *abertos, int *total)
         for (int i = 0; i < ni; i++) {
             int lin[4], k[4], np = it[i].k == NV_ESTILO ? estilo_partes(it[i].v, lin, k) : 1;
             *total += np;
-            if (chefe_abriu(d, c)) *abertos += np;
+            if (chefe_abriu(d, c) || novidade_do_legado(&it[i])) *abertos += np;
         }
     }
 }

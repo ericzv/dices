@@ -7227,7 +7227,7 @@ int main(void)
         static const struct { int ad, valendo, pontos0, pontos1; } C[] = {
             { AD_CONFETE, 1, 6 + 4, 3 }, { AD_RASPADINHA, 1, 6 + 10, 3 }, { AD_ELETRONICO, 1, 12, 3 },
             { AD_LOBO, 1, 6, 1 }, { AD_DOURADO, 1, 6, 3 }, { AD_BIS, 1, 6, 3 }, { AD_GORJETA, 1, 6, 3 },
-            { AD_FERMENTO, 1, 6 + 2 * 3, 3 }, { AD_CONFETE, 0, 0, 3 }, { AD_LOBO, 0, 0, 1 },
+            { AD_FERMENTO, 1, 6 + FERMENTO_CADA * 3, 3 }, { AD_CONFETE, 0, 0, 3 }, { AD_LOBO, 0, 0, 1 },
         };
         for (unsigned c = 0; c < sizeof C / sizeof C[0]; c++) {
             J[0].col[3] = (peca_t){ .tipo = D_D6 };
@@ -7724,14 +7724,14 @@ int main(void)
         zera_acumuladores(J[0].col, J[0].n_col);             // o comeco e o fim de cada partida do Desafiante
         CONFERE(J[0].col[3].figurinha == 0 && J[0].col[5].figurinha == 0 && ad_conta(&J[0].col[3], AD_FIGURINHA) == 2,
                 "Figurinha: as juntadas zeram na partida nova (%d e %d)", J[0].col[3].figurinha, J[0].col[5].figurinha);
-        // O Fermento cresce de 2 em 2.
+        // O Fermento cresce de 1 em 1 (+1, +2, +3...).
         J[0].col[3] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[3], 6, AD_FERMENTO);
         int fer[3];
         for (int i = 0; i < 3; i++) { limpa(); joga_ad(0, 3, 6); joga(1, D_D4, 3); d = fim(); fer[i] = d.total[0] - 6; adesivos_ficam(0, &d); }
-        CONFERE(fer[0] == 2 && fer[1] == 4 && fer[2] == 6, "Fermento: +%d, +%d, +%d", fer[0], fer[1], fer[2]);
-        CONFERE(ad_vale_agora(AD_FERMENTO, &J[0].col[3], NULL, NULL, 0) == 8,
-                "Fermento: antes do 4o lance, a dica devia dizer +8 (%d)", ad_vale_agora(AD_FERMENTO, &J[0].col[3], NULL, NULL, 0));
+        CONFERE(fer[0] == 1 && fer[1] == 2 && fer[2] == 3, "Fermento: +%d, +%d, +%d", fer[0], fer[1], fer[2]);
+        CONFERE(ad_vale_agora(AD_FERMENTO, &J[0].col[3], NULL, NULL, 0) == 4,
+                "Fermento: antes do 4o lance, a dica devia dizer +4 (%d)", ad_vale_agora(AD_FERMENTO, &J[0].col[3], NULL, NULL, 0));
         // O Patinho Feio: valendo, no lado dele -2; em outro lado, +2 (por Patinho).
         J[0].col[3] = (peca_t){ .tipo = D_D6 };
         ad_cola(&J[0].col[3], 6, AD_PATINHO);
@@ -8694,7 +8694,7 @@ int main(void)
             joga_ad(0, 0, 2); joga_ad(0, 1, 3);
             d = fim();
             adesivos_ficam(0, &d);
-            CONFERE(d.semente[0] == 4 + 6 && J[0].col[1].fermento == 3, "Carimbo: o Fermento paga +4 e +6 e cresce duas vezes (%d, %d)",
+            CONFERE(d.semente[0] == 2 + 3 && J[0].col[1].fermento == 3, "Carimbo: o Fermento paga +2 e +3 e cresce duas vezes (%d, %d)",
                     d.semente[0], J[0].col[1].fermento);
             // A Massinha carimbada: dois Remendos.
             J[0].col[1] = (peca_t){ .tipo = D_D6 };

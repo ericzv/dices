@@ -305,7 +305,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   fica: +2; e se foi o oponente que o anulou com um poder, o maior dele
   também cai), ao
   Holográfico (repete os adesivos que agiram nos seus dados), ao Fermento
-  (+2, +4, +6... crescendo a cada vez que age; o Fermento, a Figurinha e a
+  (+1, +2, +3... crescendo a cada vez que age, a run inteira; o Fermento, a Figurinha e a
   Etiqueta mostram na dica do dado quanto valem agora), à Figurinha (cada uma junta
   figurinhas no dado: quando uma age, soma +1 por figurinha de todas as suas
   Figurinhas, e a que agiu ganha mais uma; a cada partida, recomeçam do 1), ao Patinho Feio (valendo, -2 neste
@@ -528,7 +528,7 @@ com um tom; a escolhida assenta, gira um instante e abre a tela.
   de texto num arquivo da pasta **registros**, ao lado do jogo (no Mac, ao
   lado do .app). A pasta fica mesmo trocando o .exe por uma versão nova; um
   arquivo por vez que o jogo abre, com a data, a hora e a versão no nome
-  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.63.txt`). Cada linha é uma coisa que
+  (`partidas_AAAA-MM-DD_HH-MM-SS_v1.64.txt`). Cada linha é uma coisa que
   aconteceu, em JSON: a run, a loja (a vitrine com os preços, o que comprou,
   colou, trocou e tirou), o amuleto (e os que havia), a partida (oponente,
   mesa, nível da IA, as duas bolsas e os amuletos), cada rodada (quem abre,

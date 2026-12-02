@@ -206,7 +206,8 @@ enum { F_ORDEM, F_APOSTA, F_ROLANDO, F_ARRUMA, F_RESULTADO, F_PREMIO, F_FIM,
 
 static jogador_t J[2];
 static fila_t F[2];
-static voo_t voo[2];
+#define N_VOO 4                                  // o dado no ar e os fantasmas (o Viciado com o Post-it: quatro)
+static voo_t voo[N_VOO];
 static int  n_voo;
 static int  fase, vez, primeiro, rodada, pote, cursor, partidas;
 static int  a_pagar, passes;

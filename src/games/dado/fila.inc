@@ -950,7 +950,8 @@ static void pousa(int j, int k, int (*r)(int))
     // A Prensa: o lado 1 vale 3 desde o pouso, venha o lance de onde vier (o
     // lance da mesa ja o traz assim; o que a IA e a hora imaginam sem a peca, nao).
     bool prensa = prensa_vale(j, f->tipo[k]);
-    if (prensa && f->lado[k] == 1 && f->valor[k] == 1 && f->cru[k] == 1 && !f->bomba[k])
+    if (prensa && f->lado[k] == 1 && f->valor[k] == 1 && f->cru[k] == 1 && !f->bomba[k]
+        && TIPO[f->tipo[k]].efeito != EF_SORTE_REVES)                 // (o 1 de conta do Sorte/Reves: aplica_regra)
         f->cru[k] = f->valor[k] = remenda_de(j, f->tipo[k], peca_fila(j, k), 1);
     int tirou = f->valor[k];
     if (f->tipo[k] == D_BUMERANGUE && tirou <= 2) {          // volta e rola de novo, uma vez

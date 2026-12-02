@@ -956,8 +956,9 @@ static void desenha_lance(void)
             if (a) {
                 ad_face = a;
                 ad_face_aceso = !fixo_l || (v->etapa && (int)(v->t_etapa * 12) % 2 == 0);
-                if (!fixo_l) mostra += remenda(pc, lv) - lv;       // o Remendo (e o vizinho da Moldura)
             }
+            // O Remendo (e o vizinho da Moldura); com a Prensa do dono, o lado 1 mostra o 3.
+            if (!fixo_l && lv) mostra += remenda_de(v->dono, t, pc, lv) - lv;
             if (v->etapa == 1 && v->t_etapa > AD_MOSTRA) {    // o Avesso: pula girando meia volta
                 float q = fminf(1, (v->t_etapa - AD_MOSTRA) / AD_VIRA), s = sinf(q * 3.1416f);
                 bob -= s * 14;
@@ -2191,7 +2192,7 @@ static void desenha_fila(int j)
             if (vira < 0 && pv) {
                 int lo = ad_oposto(pv->tipo, f->lado[k]);
                 ad_face = ad_no_lado(pv, lo);
-                face = remenda(pv, lo);
+                face = remenda_de(j, pv->tipo, pv, lo);
             }
         }
         // A Onda que juntou 9 vira Tsunami no meio do evento dela (e fica).

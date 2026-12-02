@@ -9,7 +9,7 @@
 // ===========================================================================
 
 // O Carrasco que tirou 1 derruba o dado i do mesmo dono? So os que mostram
-// 1 na mesa e ainda valem: o que rolou 1 e virou outro numero (a Prensa, o
+// 1 na mesa e ainda valem: o que rolou 1 e virou outro numero (o
 // Espelho, o Gemeo, o Eco) fica, e o lance escondido do Digital, da Ficha
 // Coringa e do Carrossel nao conta. O firme (nao anulavel, preso pela
 // Ancora) fica.

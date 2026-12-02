@@ -279,6 +279,29 @@ static int remenda(const peca_t *p, int lado)
     }
     return v;
 }
+// A Prensa (amuleto): o lado 1 de cada dado de quem a tem vale 3, como se
+// tivesse um Remendo ali. O dado fica no lado 1 (nao vira): o adesivo desse
+// lado age como sempre, e o numero que a sequencia e os poderes leem e o 3 -
+// nada do que age "tirando 1" acontece. Um Remendo de verdade no lado 1 nao
+// soma de novo (o lado ja vale 3); a Moldura ali parte do 3 e soma os 2 do
+// Remendo vizinho (o do lado 2). No Universo nada interfere, e o Vazio so tem
+// o lado do 0: nos dois ela nao age.
+static bool prensa_vale(int j, int t)
+{
+    return tem_am(j, A_PRENSA) && TIPO[t].efeito != EF_UNIVERSO && TIPO[t].efeito != EF_VAZIO;
+}
+static int remenda_prensa(const peca_t *p, int lado, bool prensa)
+{
+    if (!prensa || lado != 1) return remenda(p, lado);
+    bool vizinho = p && ad_no_lado(p, 1) == AD_MOLDURA && ad_lado_max(p->tipo) >= 2 && ad_no_lado(p, 2) == AD_REMENDO;
+    return vizinho ? 5 : 3;
+}
+// O numero que o lado tira no dado de tipo t do jogador j (com a Prensa dele).
+static int remenda_de(int j, int t, const peca_t *p, int lado) { return remenda_prensa(p, lado, prensa_vale(j, t)); }
+// O lance em curso e de um dado de quem tem a Prensa: quem rola (lanca_do_dado
+// e os outros que chamam o sorteio) liga e desliga, como o lance_no_maximo.
+static bool lance_prensa;
+static int remenda_lance(const peca_t *p, int lado) { return remenda_prensa(p, lado, lance_prensa); }
 static void ad_cola(peca_t *p, int lado, int a)
 {
     if (lado >= 1 && lado <= AD_LADOS) p->ad[lado - 1] = (uint8_t)a;

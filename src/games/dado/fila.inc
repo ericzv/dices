@@ -228,7 +228,7 @@ static int lado_do_lance(int t, int x, int menor)
     else if (ef == EF_VAZIO) return 1;               // o lado unico, o do 0
     return x >= ad_lado_min(t) && x <= ad_lado_max(t) ? x : 0;
 }
-// O numero mudou depois do lance (Gemeo, Eco, Espelho, Prensa, Calibre): o
+// O numero mudou depois do lance (Gemeo, Eco, Espelho, Calibre): o
 // lado de cima e o numero novo, se o dado tem esse lado.
 static void lado_vira(int j, int k, int v)
 {
@@ -484,8 +484,8 @@ static void aplica_regra(int j, int k)
     // Espelho caido com 1 ou 2 vira sempre o maior dado do rival. Se o rival
     // ainda nao jogou, espera: vira no calculo do fim da rodada, e ate la
     // vale como esta, firme. O que ja espera segue esperando quando a
-    // sequencia e refeita: quem o vira e o fim da rodada, com o evento dele
-    // (mesmo o que tirou 1 e a Prensa ja fez 3).
+    // sequencia e refeita: quem o vira e o fim da rodada, com o evento dele.
+    // (Com a Prensa, o lado 1 ja chega valendo 3: nao e mais "1 ou 2".)
     if (ef == EF_ESPELHO && (v <= 2 || f->espera[k])) {
         int alvo = f->espera[k] ? 0 : maior_do_rival(j);
         if (alvo > 0) {
@@ -501,7 +501,7 @@ static void aplica_regra(int j, int k)
     }
 
     // Gemeo: tira o mesmo do ultimo dado que vale, se couber nos seis lados
-    // dele; acima de 6, fica com o que rolou. Prensa (amuleto): 1 vira 3.
+    // dele; acima de 6, fica com o que rolou.
     if (ef == EF_GEMEO && l >= 0 && f->valor[l] <= TIPO[t].lados) {
         v = f->valor[k] = f->valor[l];
         lado_vira(j, k, v);
@@ -528,7 +528,7 @@ static void aplica_regra(int j, int k)
     if (f->bomba[k] && !f->copiou[k]) poe_tag(f, k, "%d+%d", f->bomba1[k], v - f->bomba1[k]);
     else if (ef == EF_EXPLODE && v > TIPO[t].lados) {
         char lances[14];
-        lances_explosivo(lances, sizeof lances, v, TIPO[t].lados, remenda(peca_fila(j, k), f->lado[k]));
+        lances_explosivo(lances, sizeof lances, v, TIPO[t].lados, remenda_de(j, t, peca_fila(j, k), f->lado[k]));
         poe_tag(f, k, "%s", lances);
     }
     // Matrioska que abriu: na etiqueta, as bonecas ("7+5+2").
@@ -539,14 +539,23 @@ static void aplica_regra(int j, int k)
     }
     // Sorte/Reves: na etiqueta, os dois lances ("12-5").
     if (ef == EF_SORTE_REVES && f->descarte[k]) poe_tag(f, k, "%d-%d", (uint8_t)(v + f->descarte[k]), f->descarte[k]);
-    if (v == 1 && tem_am(j, A_PRENSA) && ef != EF_UNIVERSO) {
-        v = f->valor[k] = 3;
-        lado_vira(j, k, 3);
-        poe_tag(f, k, "=3");
+    // A Prensa: o lado 1 ja chegou valendo 3 (o lance: remenda_prensa). O 1
+    // que vem de outro jeito - copiado (Espelho, Ficha Coringa), aceso
+    // (Digital), parado (Carrossel) ou de conta (Sorte/Reves) - tambem fica 3,
+    // sem virar o dado: o lado de cima e o adesivo dele seguem os mesmos, e
+    // nada do 1 age (cru tambem deixa de ser 1). Com o dado noutro lado, a
+    // etiqueta diz o 3; no lado 1, o proprio dado mostra o 3, como no Remendo.
+    if (prensa_vale(j, t)) {
+        if (v == 1) {
+            v = f->valor[k] = 3;
+            if (f->cru[k] == 1) f->cru[k] = 3;
+            if (f->lado[k] != 1) poe_tag(f, k, "=3");
+            am_disparou |= AM_BIT(A_PRENSA);
+        } else if (f->lado[k] == 1 && !f->copiou[k] && v == remenda_de(j, t, peca_fila(j, k), 1))
+            am_disparou |= AM_BIT(A_PRENSA);     // caiu no lado 1: ela fez o 3
         // (a previa passa por aqui tambem; calcula_desfecho repoe am_disparou)
-        am_disparou |= AM_BIT(A_PRENSA);
     }
-    // O proprio poder (ou a Prensa) virou o dado para um lado com o Papel
+    // O proprio poder virou o dado para um lado com o Papel
     // Carbono: o adesivo age na hora. A regra recomeca com o dado como ficou,
     // que e como ela o le quando a sequencia e refeita - o pouso e o refazer
     // dao o mesmo. (Uma vez so: na volta, o Carbono ja copiou.)
@@ -826,7 +835,7 @@ static void aplica_regra(int j, int k)
             snprintf(veredito, sizeof veredito, "Papel Bomba! %d+%d pontua %d", f->bomba1[k], v - f->bomba1[k], vale);
         } else if (ef == EF_EXPLODE && v > TIPO[t].lados) {
             char lances[24];
-            lances_explosivo(lances, sizeof lances, v, TIPO[t].lados, remenda(peca_fila(j, k), f->lado[k]));
+            lances_explosivo(lances, sizeof lances, v, TIPO[t].lados, remenda_de(j, t, peca_fila(j, k), f->lado[k]));
             snprintf(veredito, sizeof veredito, "Explosivo! %s pontua %d", lances, vale);
         } else if (ef == EF_MATRIOSKA && BONECAS_N(f->bonecas[k])) {
             char lances[16];
@@ -938,11 +947,16 @@ static void pousa(int j, int k, int (*r)(int))
     // previa e a IA nao a usam, e o fim de verdade e o mesmo dos dois lados.
     f->abalo[k] = ef0 == EF_TERREMOTO ? (uint32_t)r(0x7FFFFFFF) : 0;
     bool voltou = false;
+    // A Prensa: o lado 1 vale 3 desde o pouso, venha o lance de onde vier (o
+    // lance da mesa ja o traz assim; o que a IA e a hora imaginam sem a peca, nao).
+    bool prensa = prensa_vale(j, f->tipo[k]);
+    if (prensa && f->lado[k] == 1 && f->valor[k] == 1 && f->cru[k] == 1 && !f->bomba[k])
+        f->cru[k] = f->valor[k] = remenda_de(j, f->tipo[k], peca_fila(j, k), 1);
     int tirou = f->valor[k];
     if (f->tipo[k] == D_BUMERANGUE && tirou <= 2) {          // volta e rola de novo, uma vez
         int x = r(6);
         f->lado[k] = (uint8_t)x;
-        f->cru[k] = f->valor[k] = remenda(peca_fila(j, k), x);   // o Remendo vale no segundo lance tambem
+        f->cru[k] = f->valor[k] = remenda_prensa(peca_fila(j, k), x, prensa);   // o Remendo (e a Prensa) vale no segundo lance tambem
         f->bomba[k] = false;
         voltou = true;
     }
@@ -983,7 +997,10 @@ static void pousa(int j, int k, int (*r)(int))
     int i = 0;                                                   // o primeiro da sequencia
     if (!vidro_quebra(j, i)) {                                  // vidro quebrado nao volta
         int menor, lado, antes;
+        bool prensa0 = lance_prensa;
+        lance_prensa = prensa_vale(j, f->tipo[i]);
         f->cru[i] = f->valor[i] = sorteia_peca(f->tipo[i], f->fixo[i], peca_fila(j, i), r, &menor, &lado, &antes);
+        lance_prensa = prensa0;
         f->lado[i] = (uint8_t)lado;
         f->bomba[i] = false;
         fatia(j, i, r);

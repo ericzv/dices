@@ -259,8 +259,9 @@ static bool previa_lados(int j, int i, uint32_t *bom, uint32_t *mau)
     guarda_mesa(&m);
     amul_t am = am_disparou;
     uint16_t bon = bonecas_ult;
-    bool maxi = lance_no_maximo;
+    bool maxi = lance_no_maximo, prensa0 = lance_prensa;
     lance_no_maximo = false;
+    lance_prensa = prensa_vale(j, t);
     uint32_t certo = 0;
     for (int s = 1; s <= lados; s++) {
         memset(F, 0, sizeof F);
@@ -291,6 +292,7 @@ static bool previa_lados(int j, int i, uint32_t *bom, uint32_t *mau)
     am_disparou = am;
     bonecas_ult = bon;
     lance_no_maximo = maxi;
+    lance_prensa = prensa0;
     if (*bom == certo || *mau == certo || !(*bom | *mau)) *bom = *mau = 0;   // todos iguais: nada para mostrar
     return *bom || *mau;
 }

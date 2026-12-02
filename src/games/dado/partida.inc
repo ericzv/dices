@@ -552,7 +552,7 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     *lado = x;
     switch (TIPO[t].efeito) {
     case EF_VICIADO: {                       // dois lances; fica o maior
-        int y = r(lados), vx = remenda(p, x), vy = remenda(p, y);
+        int y = r(lados), vx = remenda_lance(p, x), vy = remenda_lance(p, y);
         if (vy > vx) { *lado = y; *menor = vx; return vy; }
         *menor = vy;
         return vx;
@@ -560,17 +560,17 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_SORTE_REVES: {                   // o d12 da Sorte menos o d4 do Reves
         int b = r(SR_REVES);
         *menor = b;
-        return remenda(p, x) - b;
+        return remenda_lance(p, x) - b;
     }
     case EF_EXPLODE: {                       // o 8 (ou mais, remendado) rola de novo e soma
-        int n = remenda(p, x), g = 0;
+        int n = remenda_lance(p, x), g = 0;
         x = n;
         while (n >= lados && g++ < 3) { n = r(lados); x += n; }
         return x;
     }
     case EF_MATRIOSKA: {                     // abre: o d8 com 6 a 8 solta um d6; o d6 com 5 ou 6, um d4; o d4 com 4, um d2
         static const uint8_t DENTRO[3] = { 6, 4, 2 }, ABRE[3] = { 6, 5, 4 };
-        int n = remenda(p, x), soma = n, nb = 0;
+        int n = remenda_lance(p, x), soma = n, nb = 0;
         uint16_t b = 0;
         while (nb < 3 && n >= ABRE[nb]) {
             n = r(DENTRO[nb]);
@@ -589,7 +589,7 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_VAZIO:    *lado = 1; return ad_no_lado(p, 1) == AD_REMENDO ? 2 : 0;   // um lado so: o do 0
     default: break;
     }
-    return remenda(p, *lado);
+    return remenda_lance(p, *lado);
 }
 static int sorteia_valor(int t, int fixo, int (*r)(int), int *menor)
 {
@@ -636,7 +636,7 @@ static int sorteia_peca(int t, int fixo, const peca_t *p, int (*r)(int), int *me
         // segundo tambem passa pelo Chumbo, pelo Avesso e pela Nota Dez. Fica o
         // maior (com o Remendo); 'antes' e o do que ficou.
         int b, y = pousa_lado(t, p, r(TIPO[t].lados), r, &b);
-        int vx = remenda(p, x0), vy = remenda(p, y);
+        int vx = remenda_lance(p, x0), vy = remenda_lance(p, y);
         if (vy > vx) { *lado = y; *menor = vx; *antes = b; }
         else         { *lado = x0; *menor = vy; }
         int x = vy > vx ? vy : vx;
@@ -648,8 +648,8 @@ static int sorteia_peca(int t, int fixo, const peca_t *p, int (*r)(int), int *me
     // com o Avesso (o 1 vira 12) e com a Nota Dez, como os outros.
     if (p && ef == EF_PREVISIVEL && *lado >= ad_lado_min(t) && *lado <= ad_lado_max(t)) {
         int a = ad_no_lado(p, *lado);
-        if (a == AD_AVESSO) { *antes = *lado; *lado = ad_oposto(t, *lado); x = remenda(p, *lado); }
-        else if (a == AD_NOTA_DEZ && *lado != ad_lado_max(t)) { *antes = *lado; *lado = ad_lado_max(t); x = remenda(p, *lado); }
+        if (a == AD_AVESSO) { *antes = *lado; *lado = ad_oposto(t, *lado); x = remenda_lance(p, *lado); }
+        else if (a == AD_NOTA_DEZ && *lado != ad_lado_max(t)) { *antes = *lado; *lado = ad_lado_max(t); x = remenda_lance(p, *lado); }
     }
     if (*lado < ad_lado_min(t) || *lado > ad_lado_max(t)) *lado = 0;
     return x;
@@ -747,6 +747,8 @@ static bool estilingue_armado(int j, int k)
 static lance_t lanca_do_dado(int j, int k, int t, int fixo, const peca_t *pc, int (*r)(int), int *fora)
 {
     lance_no_maximo = estilingue_armado(j, k);
+    bool prensa0 = lance_prensa;
+    lance_prensa = prensa_vale(j, t);            // a Prensa: o lado 1 vale 3 em todos os lances deste dado
     lance_t l = lanca_peca(t, fixo, pc, r);
     *fora = -1;
     int ef = TIPO[t].efeito;
@@ -770,6 +772,7 @@ static lance_t lanca_do_dado(int j, int k, int t, int fixo, const peca_t *pc, in
     l.n_re = (uint8_t)nre;
     for (int i = 0; i < nre; i++) { l.re_x[i] = rx[i]; l.re_lado[i] = (uint8_t)rl[i]; }
     lance_no_maximo = false;
+    lance_prensa = prensa0;
     return l;
 }
 
@@ -819,7 +822,8 @@ static int viradas_oculto(int j, int k, virada_t *out)
     const peca_t *p = peca_fila(j, k);
     bool cal = k > 0 && tipo_de(j, k - 1) == D_CALIBRE;
     uint16_t bon = bonecas_ult;
-    bool maxi = lance_no_maximo;
+    bool maxi = lance_no_maximo, prensa0 = lance_prensa;
+    lance_prensa = prensa_vale(j, t);
     int n = 0, caminhos = 0;
     enum_n = 0;
     do {
@@ -841,6 +845,7 @@ static int viradas_oculto(int j, int k, virada_t *out)
         }
     } while (n >= 0 && ++caminhos < 600 && enum_proximo());
     lance_no_maximo = maxi;
+    lance_prensa = prensa0;
     bonecas_ult = bon;
     return n < 0 || caminhos >= 600 ? 0 : n;
 }

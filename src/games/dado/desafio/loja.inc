@@ -90,6 +90,14 @@ static peca_t *cola_col(void) { return cola_premio ? J[vez].col : run.col; }
 static int   cola_n(void) { return cola_premio ? J[vez].n_col : run.n_col; }
 static int   cola_ad(void) { return cola_premio ? cola_premio_ad : cola_pac >= 0 ? pac_ad(cola_pac) : ad_loja(lj_ad_k); }
 static int   cola_dono(void) { return cola_premio ? vez : 0; }
+// A Prensa de quem cola: o lado 1 do dado aparece com o 3 que vale (e o 1
+// embaixo, como no lado remendado). Na loja, os amuletos sao os da run (os da
+// mesa, amul, sao os da ultima partida).
+static bool  cola_prensa(int t)
+{
+    if (cola_premio) return prensa_vale(vez, t);
+    return (run_amuletos() >> A_PRENSA & 1) && TIPO[t].efeito != EF_UNIVERSO && TIPO[t].efeito != EF_VAZIO;
+}
 
 // Os itens, na ordem das setas: os dados, os adesivos, o pacote, os dois
 // servicos e, na bolsa Porquinho, o porco inteiro (o ultimo: fica no canto,
@@ -1489,10 +1497,10 @@ static void lj_cola_lados(void)
             if (q < 1) pulo = -sinf(q * 3.1416f) * 4;
         }
         if (cur && !lj_vira) ui_selecao(x - 22, y - 22, 44, 44, ADESIVO[a].luz);
-        int mostra = ja ? remenda(pc, lado) : lado;      // (o Remendo, e o vizinho da Moldura)
+        int mostra = remenda_prensa(pc, lado, cola_prensa(t));   // (o Remendo, e o vizinho da Moldura; com a Prensa, o lado 1 mostra o 3)
         if (colando && t_lj_cola >= bate) {
             ja = a;
-            mostra = remenda(pc, lado);
+            mostra = remenda_prensa(pc, lado, cola_prensa(t));
             if (ad_estilo == ADE_NOVO) cn_assenta(t_lj_cola - bate);   // aperta, o ar sai e o brilho passa
             else ad_face_aceso = t_lj_cola < LJ_COLA_BATE + 0.5f && (int)(t_lj_cola * 14) % 2 == 0;
         }
@@ -1563,7 +1571,8 @@ static void lj_cola_lados(void)
     else if (t == D_QUEBRADO && !lj_vira && !t_lj_cola) {   // por que so um lado
         snprintf(s, sizeof s, "o Quebrado não rola: mostra sempre o %d, e só esse lado vale", (int8_t)pc->fixo);
         txt_c(GFX_W / 2, ty + 2 * TXT_H, s, C_MARFIM_S, false);
-    }
+    } else if (lado == 1 && cola_prensa(t) && !lj_vira && !t_lj_cola)   // por que o lado 1 mostra outro numero
+        txt_c(GFX_W / 2, ty + 2 * TXT_H, "com a Prensa, o lado 1 vale 3", C_MARFIM_S, false);
     botao_clique(MESA_X1 - 10, MESA_Y0 + 8, "voltar", KEY_BKSP);
     cola_rodape("setas escolhem  ·  ENTER cola  ·  BACKSPACE volta ao dado");
 }

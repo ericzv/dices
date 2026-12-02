@@ -1226,6 +1226,254 @@ static void achados_desfecho(void)
     limpa();
 }
 
+// A Prensa (amuleto): o lado 1 de cada dado de quem a tem vale 3, como um
+// Remendo. O dado fica no lado 1 (o adesivo de la age), e nada do 1 acontece.
+// Lanca de verdade o dado i da bolsa de j (lanca_do_dado e pousa, como a mesa).
+static void prensa_lanca(int j, int i, int (*r)(int))
+{
+    fila_t *f = &F[j];
+    int k = f->lancados, t = J[j].col[i].tipo, fora;
+    f->idx[k] = (int8_t)i;
+    f->tipo[k] = (uint8_t)t;
+    f->fixo[k] = J[j].col[i].fixo;
+    f->n = k + 1;
+    lance_t l = lanca_do_dado(j, k, t, f->fixo[k], &J[j].col[i], r, &fora);
+    f->cru[k] = f->valor[k] = l.x;
+    f->lado[k] = (uint8_t)l.lado;
+    f->bomba[k] = l.bomba;
+    f->bomba1[k] = (int8_t)l.x1;
+    f->descarte[k] = (uint8_t)l.menor;
+    f->lancados = k + 1;
+    pousa(j, k, r);
+}
+static void prensa_regras(void)
+{
+    jogador_t g0 = J[0], g1 = J[1];
+    int modo0 = modo;
+    amul_t am0 = amul[0], am1 = amul[1];
+    int menor, lado, antes, fora;
+    desfecho_t d;
+    for (int com = 1; com >= 0; com--) {         // com a Prensa; e sem ela, tudo como sempre
+        const char *q = com ? "com a Prensa" : "sem a Prensa";
+        modo = M_DESAFIO; amul[0] = com ? AM_BIT(A_PRENSA) : 0; amul[1] = 0;
+        memset(J[0].col, 0, sizeof J[0].col);
+        J[0].n_col = 8;
+        int um = com ? 3 : 1;                    // o que o lado 1 vale
+
+        // O Carrasco no lado 1: com a Prensa e um 3, e ele nao castiga ninguem.
+        J[0].col[0] = (peca_t){ .tipo = D_CARRASCO }; J[0].col[1] = (peca_t){ .tipo = D_D6 };
+        limpa();
+        prensa_lanca(0, 1, sempre_um); prensa_lanca(0, 0, sempre_um);
+        joga(1, D_D6, 5);
+        CONFERE(F[0].valor[1] == um && F[0].cru[1] == um && F[0].lado[1] == 1 && F[0].valor[0] == um && F[0].lado[0] == 1,
+                "%s, Carrasco no lado 1: vale %d, no lado 1 (%d, lado %d)", q, um, F[0].valor[1], F[0].lado[1]);
+        CONFERE(poder_armado(0, 1) == (com ? 0 : 2), "%s, Carrasco no lado 1: a mira (%d)", q, poder_armado(0, 1));
+        d = fim();
+        CONFERE(d.est[0][0] == (com ? V_VALIDO : V_ANULADO) && d.est[0][1] == (com ? V_VALIDO : V_ANULADO) && d.total[0] == (com ? 6 : 0),
+                "%s, Carrasco no lado 1: o castigo (est %d %d, total %d)", q, d.est[0][0], d.est[0][1], d.total[0]);
+
+        // O Vidro no lado 1: com a Prensa nao estilhaca.
+        J[0].col[0] = (peca_t){ .tipo = D_VIDRO };
+        limpa();
+        prensa_lanca(0, 0, sempre_um);
+        CONFERE(F[0].valor[0] == um && vidro_quebra(0, 0) == !com && F[0].est[0] == (com ? V_VALIDO : V_ANULADO),
+                "%s, Vidro no lado 1: %d, quebra %d, est %d", q, F[0].valor[0], vidro_quebra(0, 0), F[0].est[0]);
+        d = fim();
+        CONFERE(d.total[0] == (com ? 3 : 0), "%s, Vidro no lado 1: total %d", q, d.total[0]);
+
+        // O Gatuno: o lado 1 de outro dado seu, com a Prensa, nao e mais um 1 - nao rouba.
+        J[0].col[0] = (peca_t){ .tipo = D_D6 }; J[0].col[1] = (peca_t){ .tipo = D_GATUNO };
+        limpa();
+        prensa_lanca(0, 0, sempre_um); prensa_lanca(0, 1, sempre_tres);
+        joga(1, D_D6, 2); joga(1, D_D6, 5);
+        d = fim();
+        {
+            int roubados = 0;
+            for (int k = 0; k < 2; k++) roubados += d.est[1][k] == V_ROUBADO;
+            CONFERE(roubados == (com ? 0 : 1), "%s, Gatuno com o lado 1 de outro dado: rouba %d", q, roubados);
+        }
+
+        // O Tudo ou Nada no lado 1: com a Prensa, sem o -5.
+        J[0].col[0] = (peca_t){ .tipo = D_TUDO_NADA };
+        limpa();
+        prensa_lanca(0, 0, sempre_um);
+        CONFERE(poder_armado(0, 0) == (com ? 0 : 2), "%s, Tudo ou Nada no lado 1: a mira (%d)", q, poder_armado(0, 0));
+
+        // O Estilingue no lado 1: com a Prensa nao arma o dado seguinte.
+        J[0].col[0] = (peca_t){ .tipo = D_ESTILINGUE };
+        limpa();
+        prensa_lanca(0, 0, sempre_um);
+        F[0].tipo[1] = D_D6; F[0].n = 2;
+        CONFERE(estilingue_armado(0, 1) == !com, "%s, Estilingue no lado 1: arma %d", q, estilingue_armado(0, 1));
+
+        // A Moeda com adesivo no lado 1: cai no lado 1, o adesivo age (o
+        // Confete paga os +4), e o numero e o 3.
+        J[0].col[0] = (peca_t){ .tipo = D_D2 };
+        ad_cola(&J[0].col[0], 1, AD_CONFETE);
+        limpa(); am_disparou = 0;
+        prensa_lanca(0, 0, sempre_um);
+        d = fim();
+        CONFERE(F[0].lado[0] == 1 && ad_fila(0, 0) == AD_CONFETE && F[0].valor[0] == um && d.total[0] == um + 4,
+                "%s, Moeda com o Confete no lado 1: lado %d, vale %d, total %d", q, F[0].lado[0], F[0].valor[0], d.total[0]);
+        CONFERE((int)(am_disparou >> A_PRENSA & 1) == com, "%s, Moeda no lado 1: a Prensa acende (%d)", q, (int)(am_disparou >> A_PRENSA & 1));
+        // No lado 2, a Prensa nao faz nada e nao acende.
+        limpa(); am_disparou = 0;
+        prensa_lanca(0, 0, sempre_dois);
+        d = fim();
+        CONFERE(F[0].valor[0] == 2 && d.total[0] == 2 && !(am_disparou >> A_PRENSA & 1), "%s, Moeda no lado 2: %d, total %d", q, F[0].valor[0], d.total[0]);
+
+        // O Avesso no lado 1 do d4: vira o 4, como sempre.
+        peca_t pa = { .tipo = D_D4 };
+        ad_cola(&pa, 1, AD_AVESSO);
+        J[0].col[0] = pa;
+        limpa();
+        lance_t l = lanca_do_dado(0, 0, D_D4, 0, &J[0].col[0], sempre_um, &fora);
+        CONFERE(l.x == 4 && l.lado == 4 && l.antes1 == 1, "%s, Avesso no lado 1 do d4: termina no 4 (%d, lado %d, de %d)", q, l.x, l.lado, l.antes1);
+        // A Nota Dez no lado 1 do d6: vira o 6.
+        pa = (peca_t){ .tipo = D_D6 };
+        ad_cola(&pa, 1, AD_NOTA_DEZ);
+        J[0].col[0] = pa;
+        l = lanca_do_dado(0, 0, D_D6, 0, &J[0].col[0], sempre_um, &fora);
+        CONFERE(l.x == 6 && l.lado == 6, "%s, Nota Dez no lado 1 do d6: termina no 6 (%d, lado %d)", q, l.x, l.lado);
+        // O Avesso no lado 4 do d4: vira o lado 1, que vale 3 com a Prensa.
+        pa = (peca_t){ .tipo = D_D4 };
+        ad_cola(&pa, 4, AD_AVESSO);
+        J[0].col[0] = pa;
+        lance_fixo = 4;
+        l = lanca_do_dado(0, 0, D_D4, 0, &J[0].col[0], lance_q, &fora);
+        CONFERE(l.x == um && l.lado == 1, "%s, Avesso no lado 4 do d4: cai no lado 1 (%d, lado %d)", q, l.x, l.lado);
+
+        // O Remendo no lado 1: 3, com ou sem a Prensa (nao soma duas vezes).
+        pa = (peca_t){ .tipo = D_D6 };
+        ad_cola(&pa, 1, AD_REMENDO);
+        J[0].col[0] = pa;
+        l = lanca_do_dado(0, 0, D_D6, 0, &J[0].col[0], sempre_um, &fora);
+        CONFERE(l.x == 3 && l.lado == 1 && remenda_de(0, D_D6, &pa, 1) == 3, "%s, Remendo no lado 1: 3 (%d, lado %d)", q, l.x, l.lado);
+        // A Moldura no lado 1 com o Remendo no 2: o lado parte do 3 e soma os 2 do vizinho.
+        pa = (peca_t){ .tipo = D_D6 };
+        ad_cola(&pa, 1, AD_MOLDURA); ad_cola(&pa, 2, AD_REMENDO);
+        J[0].col[0] = pa;
+        l = lanca_do_dado(0, 0, D_D6, 0, &J[0].col[0], sempre_um, &fora);
+        CONFERE(l.x == um + 2 && l.lado == 1, "%s, Moldura no lado 1 com um Remendo vizinho: %d (lado %d)", q, l.x, l.lado);
+        // A Moldura no lado 1 sem vizinho remendado: so o lado.
+        pa = (peca_t){ .tipo = D_D6 };
+        ad_cola(&pa, 1, AD_MOLDURA);
+        CONFERE(remenda_de(0, D_D6, &pa, 1) == um && remenda_de(0, D_D6, &pa, 2) == 2 && remenda_de(0, D_D6, NULL, 1) == um,
+                "%s, Moldura no lado 1 sem Remendo vizinho: %d", q, remenda_de(0, D_D6, &pa, 1));
+
+        // O Dobro no lado 1: com a Prensa e um 3, e o 3 ainda dobra o seguinte.
+        J[0].col[0] = (peca_t){ .tipo = D_DOBRO }; J[0].col[1] = (peca_t){ .tipo = D_D6 };
+        limpa();
+        prensa_lanca(0, 0, sempre_um);
+        lance_fixo = 4; prensa_lanca(0, 1, lance_q);
+        d = fim();
+        CONFERE(F[0].valor[0] == um && d.total[0] == um + 8, "%s, Dobro no lado 1: vale %d e dobra o 4 (total %d)", q, F[0].valor[0], d.total[0]);
+
+        // O Viciado com os lados 1 e 2: com a Prensa fica o lado 1 (3), nao o 2.
+        lances_seq[0] = 1; lances_seq[1] = 2; li_seq = 0;
+        J[0].col[0] = (peca_t){ .tipo = D_VICIADO };
+        limpa();
+        l = lanca_do_dado(0, 0, D_VICIADO, 0, &J[0].col[0], rola_seq, &fora);
+        CONFERE(l.x == (com ? 3 : 2) && l.lado == (com ? 1 : 2) && l.menor == (com ? 2 : 1),
+                "%s, Viciado 1 e 2: fica %d (lado %d, descarta %d)", q, l.x, l.lado, l.menor);
+        // O Sorte/Reves: a Sorte no lado 1 (3) menos o Reves 1 da 2; e a conta
+        // que da 1 (5 - 4) fica 3, sem o dado virar (segue no lado 5).
+        lances_sr[0] = 1; lances_sr[1] = 1; li_sr = 0;
+        int x = sorteia_peca(D_SORTE_REVES, 0, NULL, rola_sr, &menor, &lado, &antes);
+        CONFERE(x == 0 && lado == 1, "Sorte/Reves fora de um lance: o sorteio sozinho nao sabe da Prensa (%d, lado %d)", x, lado);
+        J[0].col[0] = (peca_t){ .tipo = D_SORTE_REVES };
+        limpa(); li_sr = 0;
+        prensa_lanca(0, 0, rola_sr);
+        CONFERE(F[0].valor[0] == (com ? 2 : 0) && F[0].lado[0] == 1, "%s, Sorte/Reves 1-1: %d (lado %d)", q, F[0].valor[0], F[0].lado[0]);
+        lances_sr[0] = 5; lances_sr[1] = 4; li_sr = 0;
+        limpa();
+        prensa_lanca(0, 0, rola_sr);
+        CONFERE(F[0].valor[0] == um && F[0].cru[0] == um && F[0].lado[0] == 5 && (!strcmp(F[0].tag[0], "=3")) == com,
+                "%s, Sorte/Reves 5-4: %d (lado %d, %s)", q, F[0].valor[0], F[0].lado[0], F[0].tag[0]);
+
+        // O Bumerangue no lado 1: com a Prensa e um 3, e nao volta.
+        J[0].col[0] = (peca_t){ .tipo = D_BUMERANGUE };
+        limpa();
+        lances_seq[0] = 1; lances_seq[1] = 5; li_seq = 0;
+        prensa_lanca(0, 0, rola_seq);
+        CONFERE(F[0].valor[0] == (com ? 3 : 5) && F[0].lado[0] == (com ? 1 : 5), "%s, Bumerangue no lado 1: %d (lado %d)", q, F[0].valor[0], F[0].lado[0]);
+        // E o que volta e cai no lado 1: 3.
+        limpa();
+        lances_seq[0] = 2; lances_seq[1] = 1; li_seq = 0;
+        prensa_lanca(0, 0, rola_seq);
+        CONFERE(F[0].valor[0] == um && F[0].lado[0] == 1, "%s, Bumerangue que volta no lado 1: %d (lado %d)", q, F[0].valor[0], F[0].lado[0]);
+
+        // O Calibre antes: sobe o que o lado 1 vale (3 > 4).
+        J[0].col[0] = (peca_t){ .tipo = D_CALIBRE }; J[0].col[1] = (peca_t){ .tipo = D_D6 };
+        limpa();
+        prensa_lanca(0, 0, sempre_um); prensa_lanca(0, 1, sempre_um);
+        CONFERE(F[0].valor[1] == um + 1, "%s, Calibre antes do lado 1: %d", q, F[0].valor[1]);
+
+        // O numero que nao vem do lado. O Digital, primeiro da sequencia,
+        // acende 1: com a Prensa fica 3, mostrando o lado 1 (nao vira).
+        J[0].col[0] = (peca_t){ .tipo = D_DIGITAL };
+        limpa();
+        prensa_lanca(0, 0, sempre_cinco);
+        CONFERE(F[0].valor[0] == um && F[0].lado[0] == 1, "%s, Digital abrindo a sequencia: %d (lado %d)", q, F[0].valor[0], F[0].lado[0]);
+        // O Espelho que tirou 2 e copia o 1 do rival: fica 3, no lado 1.
+        J[0].col[0] = (peca_t){ .tipo = D_ESPELHO };
+        limpa();
+        joga(1, D_D6, 1);
+        prensa_lanca(0, 0, sempre_dois);
+        CONFERE(F[0].valor[0] == um && F[0].lado[0] == 1 && F[0].cru[0] == 2, "%s, Espelho copia o 1 do rival: %d (lado %d, rolou %d)", q, F[0].valor[0], F[0].lado[0], F[0].cru[0]);
+        // O Espelho no lado 1: com a Prensa e um 3 e nao espelha.
+        limpa();
+        joga(1, D_D6, 6);
+        prensa_lanca(0, 0, sempre_um);
+        CONFERE(F[0].valor[0] == (com ? 3 : 6), "%s, Espelho no lado 1: %d", q, F[0].valor[0]);
+        // O Quebrado de 1 e o Fantasma (pontua sempre 1): o lado deles e o 1.
+        J[0].col[0] = (peca_t){ .tipo = D_QUEBRADO, .fixo = 1 }; J[0].col[1] = (peca_t){ .tipo = D_FANTASMA };
+        limpa();
+        prensa_lanca(0, 0, sempre_cinco); prensa_lanca(0, 1, sempre_cinco);
+        CONFERE(F[0].valor[0] == um && F[0].valor[1] == um, "%s, Quebrado de 1 e Fantasma: %d %d", q, F[0].valor[0], F[0].valor[1]);
+        // O Vazio (o lado do 0) e o Universo (nada interfere): a Prensa nao age.
+        J[0].col[0] = (peca_t){ .tipo = D_VAZIO }; J[0].col[1] = (peca_t){ .tipo = D_UNIVERSO };
+        limpa(); am_disparou = 0;
+        prensa_lanca(0, 0, sempre_um); prensa_lanca(0, 1, sempre_um);
+        CONFERE(F[0].valor[0] == 0 && F[0].valor[1] == 1 && F[0].cru[1] == 1 && !(am_disparou >> A_PRENSA & 1)
+                && remenda_de(0, D_UNIVERSO, NULL, 1) == 1 && remenda_de(0, D_VAZIO, NULL, 1) == 1,
+                "%s, Vazio e Universo: %d %d", q, F[0].valor[0], F[0].valor[1]);
+
+        // O lance imaginado sem a peca (a IA, a hora da verdade) chega com
+        // 1 no lado 1: o pouso o acerta.
+        limpa();
+        F[0].idx[0] = -1; F[0].tipo[0] = D_D6; F[0].n = 1; F[0].cru[0] = F[0].valor[0] = 1; F[0].lado[0] = 1; F[0].lancados = 1;
+        pousa(0, 0, sempre_um);
+        CONFERE(F[0].valor[0] == um && F[0].cru[0] == um && F[0].lado[0] == 1 && !F[0].tag[0][0], "%s, lance sem a peca no lado 1: %d (%s)", q, F[0].valor[0], F[0].tag[0]);
+
+        // O risco: depois de um 3, o d4 cai com 1 ou 2 (50%); com a Prensa, so com o 2 (25%).
+        J[0].col[0] = (peca_t){ .tipo = D_D6 }; J[0].col[1] = (peca_t){ .tipo = D_D4 };
+        limpa();
+        prensa_lanca(0, 0, sempre_tres);
+        F[0].idx[1] = 1; F[0].tipo[1] = D_D4; F[0].n = 2;
+        CONFERE(risco(0) == (com ? 25 : 50), "%s, risco do d4 depois de um 3: %d", q, risco(0));
+        // O Vidro abrindo a sequencia: so o lado 1 o quebra; com a Prensa, nunca.
+        J[0].col[1] = (peca_t){ .tipo = D_VIDRO };
+        limpa();
+        F[0].idx[0] = 1; F[0].tipo[0] = D_VIDRO; F[0].n = 1;
+        CONFERE(risco(0) == (com ? 0 : 100 / TIPO[D_VIDRO].lados), "%s, risco do Vidro abrindo: %d", q, risco(0));
+
+        // A regra vale dos dois lados: a Prensa de um nao mexe no dado do outro.
+        limpa();
+        joga(1, D_D6, 1);
+        CONFERE(F[1].valor[0] == 1, "%s, o 1 do oponente (sem a Prensa): %d", q, F[1].valor[0]);
+        amul[1] = AM_BIT(A_PRENSA);
+        limpa();
+        joga(1, D_D6, 1);
+        CONFERE(F[1].valor[0] == 3 && F[1].cru[0] == 3, "a Prensa do oponente: o 1 dele vale %d", F[1].valor[0]);
+        amul[1] = 0;
+    }
+    lance_fixo = 1;
+    CONFERE(!lance_prensa, "o lance terminou e a Prensa do lance ficou ligada");
+    J[0] = g0; J[1] = g1; amul[0] = am0; amul[1] = am1; modo = modo0; am_disparou = 0;
+    limpa();
+}
+
 // A previa do poder na mao (telas.inc, previa_lados): os lados que ligam e os
 // contra o dono, com os adesivos; e nada do jogo muda (a mesa, a bolsa, os
 // sorteios, os amuletos que acenderam, as bonecas, o lance do Estilingue).
@@ -1276,12 +1524,12 @@ static void achados_previa(void)
         if (C[c].l2) q.ad[C[c].l2 - 1] = (uint8_t)C[c].a2;
         previa_confere(&q, C[c].bom, C[c].mau, (int)c);
     }
-    // Com a Prensa (que acende no lance de mentira e tem de apagar): o 1 vira
-    // 3 - o Carrasco segue castigando no 1, a Fartura nao liga mais no 1.
+    // Com a Prensa (que acende no lance de mentira e tem de apagar): o lado 1
+    // vale 3 - o Carrasco nao castiga mais no 1, a Fartura nao liga mais no 1.
     modo = M_DESAFIO; amul[0] = AM_BIT(A_PRENSA);
     peca_t q; memset(&q, 0, sizeof q);
     q.tipo = D_FARTURA; previa_confere(&q, 1u << 2, 0, 100);
-    q.tipo = D_CARRASCO; previa_confere(&q, 1u << 4, 1u << 1, 101);
+    q.tipo = D_CARRASCO; previa_confere(&q, 1u << 4, 0, 101);
     amul[0] = 0; modo = M_DOIS;
 
     // O relogio da volta (t_relogio vai a 0 a cada 1000 s) com o cursor parado
@@ -2493,12 +2741,12 @@ int main(void)
         d = fim();
         CONFERE(d.total[0] == 3, "Coroa na frente: esperava 3, deu %d", d.total[0]);
         fichas_ini[0] = fichas_ini[1] = 0;
-        // Prensa: o 1 vale 3.
+        // Prensa: o lado 1 vale 3.
         limpa(); amul[0] = 1u << A_PRENSA;
         joga(0, D_D6, 1);
         d = fim();
         CONFERE(F[0].valor[0] == 3 && d.total[0] == 3, "Prensa: esperava 3, deu %d", d.total[0]);
-        // A Prensa vale para todos: o Vidro com 1 vira 3 e nao quebra.
+        // A Prensa vale para todos: o lado 1 do Vidro vale 3 e ele nao quebra.
         limpa(); amul[0] = 1u << A_PRENSA;
         joga(0, D_D4, 2); joga(0, D_VIDRO, 1);
         d = fim();
@@ -2547,7 +2795,7 @@ int main(void)
         joga(0, D_D6, 3); joga(0, D_D8, 5);
         d = fim();
         CONFERE(d.total[0] == 3 + 3 + 5, "Trinca: esperava 11, deu %d", d.total[0]);
-        // Prensa com Trinca: o 1 vira 3 e ainda ganha +3.
+        // Prensa com Trinca: o lado 1 vale 3 e ainda ganha +3.
         limpa(); amul[0] = 1u << A_PRENSA | 1u << A_TRINCA;
         joga(0, D_D6, 1);
         d = fim();
@@ -11251,36 +11499,45 @@ int main(void)
                 "Ferradura no fim: segura o 3 quando o Espelho cai (deu %d)", d.total[0]);
         amul[0] = 0; modo = M_DOIS;
 
-        // O adesivo do lado para onde o proprio poder virou o dado age na
-        // hora, e refazer a sequencia da o mesmo que o pouso deu.
-        // A Prensa faz do 1 um 3, e o lado do 3 tem o Papel Carbono: copia o 5.
+        // Refazer a sequencia da o mesmo que o pouso deu.
+        // A Prensa nao vira o dado: o lado 1 vale 3 e segue para cima, e o
+        // adesivo que age e o do lado 1 (o do lado 3 fica quieto).
+        // O lado 1 com o Papel Carbono: copia o 5.
         modo = M_DESAFIO; amul[0] = AM_BIT(A_PRENSA);
-        ad_cola(&J[0].col[1], 3, AD_CARBONO);
+        ad_cola(&J[0].col[1], 1, AD_CARBONO);
         limpa();
         joga_ad(0, 0, 5); joga_ad(0, 1, 1);
-        CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 3 && F[0].copiou[1] && F[0].est[0] == V_VALIDO && F[0].est[1] == V_VALIDO,
-                "Prensa para o lado do Papel Carbono: copia o 5 (valor %d, %d %d)", F[0].valor[1], F[0].est[0], F[0].est[1]);
-        CONFERE(refaz_igual(0), "Prensa para o lado do Papel Carbono: refeita, a sequencia muda (valor %d)", F[0].valor[1]);
+        CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 1 && F[0].copiou[1] && F[0].est[0] == V_VALIDO && F[0].est[1] == V_VALIDO,
+                "Prensa, o lado 1 com o Papel Carbono: copia o 5 (valor %d, lado %d, %d %d)", F[0].valor[1], F[0].lado[1], F[0].est[0], F[0].est[1]);
+        CONFERE(refaz_igual(0), "Prensa, o lado 1 com o Papel Carbono: refeita, a sequencia muda (valor %d)", F[0].valor[1]);
         // O primeiro da sequencia nao tem o que copiar: fica com o 3 da Prensa.
         limpa();
         joga_ad(0, 1, 1);
-        CONFERE(F[0].valor[0] == 3 && !F[0].copiou[0] && refaz_igual(0), "Prensa para o lado do Papel Carbono, o primeiro: fica 3 (%d)", F[0].valor[0]);
-        // O lado do 3 com o Transparente: a sequencia nao ve o dado, nada cai.
+        CONFERE(F[0].valor[0] == 3 && F[0].lado[0] == 1 && !F[0].copiou[0] && refaz_igual(0),
+                "Prensa, o lado 1 com o Papel Carbono, o primeiro: fica 3 (%d, lado %d)", F[0].valor[0], F[0].lado[0]);
+        // O Papel Carbono no lado 3 nao age mais: o dado nao vira para la.
         J[0].col[1] = (peca_t){ .tipo = D_D6 };
-        ad_cola(&J[0].col[1], 3, AD_TRANSPARENTE);
+        ad_cola(&J[0].col[1], 3, AD_CARBONO);
+        limpa();
+        joga_ad(0, 0, 5); joga_ad(0, 1, 1);
+        CONFERE(F[0].valor[1] == 3 && F[0].lado[1] == 1 && !F[0].copiou[1] && F[0].est[0] == V_ANULADO && F[0].est[1] == V_ANULADO && refaz_igual(0),
+                "Prensa, o Papel Carbono no lado 3: o dado nao vira, nao copia (valor %d, lado %d, %d %d)", F[0].valor[1], F[0].lado[1], F[0].est[0], F[0].est[1]);
+        // O lado 1 com o Transparente: a sequencia nao ve o dado, nada cai.
+        J[0].col[1] = (peca_t){ .tipo = D_D6 };
+        ad_cola(&J[0].col[1], 1, AD_TRANSPARENTE);
         limpa();
         joga_ad(0, 0, 5); joga_ad(0, 1, 1); joga_ad(0, 2, 5);
         CONFERE(F[0].valor[1] == 3 && F[0].est[0] == V_VALIDO && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO,
-                "Prensa para o lado do Transparente: nao cai nem derruba (%d %d %d)", F[0].est[0], F[0].est[1], F[0].est[2]);
-        CONFERE(refaz_igual(0), "Prensa para o lado do Transparente: refeita, a sequencia muda");
-        // O lado do 3 com o Corretivo: pontua, mas o 2 de depois compara com o 2 de antes.
+                "Prensa, o lado 1 com o Transparente: nao cai nem derruba (%d %d %d)", F[0].est[0], F[0].est[1], F[0].est[2]);
+        CONFERE(refaz_igual(0), "Prensa, o lado 1 com o Transparente: refeita, a sequencia muda");
+        // O lado 1 com o Corretivo: pontua, mas o 2 de depois compara com o 2 de antes.
         J[0].col[1] = (peca_t){ .tipo = D_D6 };
-        ad_cola(&J[0].col[1], 3, AD_CORRETIVO);
+        ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
         limpa();
         joga_ad(0, 0, 2); joga_ad(0, 1, 1); joga_ad(0, 2, 2);
         CONFERE(F[0].valor[1] == 3 && F[0].est[0] == V_VALIDO && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO,
-                "Prensa para o lado do Corretivo: nao sobe a regua (%d %d %d)", F[0].est[0], F[0].est[1], F[0].est[2]);
-        CONFERE(refaz_igual(0), "Prensa para o lado do Corretivo: refeita, a sequencia muda");
+                "Prensa, o lado 1 com o Corretivo: nao sobe a regua (%d %d %d)", F[0].est[0], F[0].est[1], F[0].est[2]);
+        CONFERE(refaz_igual(0), "Prensa, o lado 1 com o Corretivo: refeita, a sequencia muda");
         amul[0] = 0; modo = M_DOIS;
         // O Espelho vira o 4 do oponente, e o lado do 4 tem o Papel Carbono: copia o 5.
         J[0].col[1] = (peca_t){ .tipo = D_ESPELHO };
@@ -11409,6 +11666,7 @@ int main(void)
 
     achados_desfecho();
     achados_previa();
+    prensa_regras();
     mesa_em_movimento();
     escuro_por_tabela();
 

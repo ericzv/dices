@@ -4187,6 +4187,7 @@ int main(void)
         memset(perfis, 0, sizeof perfis);
         snprintf(perfis[1].nome, sizeof perfis[1].nome, "LILI");
         perfis[1].avatar = AV_NOMALISA; perfis[1].nivel = 5; perfis[1].venceu[4] = 4; perfis[1].runs = 300;
+        perfis[1].cq_reserva[2] |= RES_TAB164;   // um perfil de hoje (o de antes da v1.64 e convertido uma vez: abaixo)
         perfil_atual = 1;
         perfis_salva();
         perfil_t copia[N_PERFIS];
@@ -4194,6 +4195,40 @@ int main(void)
         memset(perfis, 0, sizeof perfis); perfil_atual = -1; perfis_lidos = false;
         perfis_le();
         CONFERE(!memcmp(copia, perfis, sizeof copia) && perfil_atual == 1, "perfis nao voltaram iguais");
+        // A tabela da v1.64 (o dono mudou sete adesivos de lugar): o perfil de
+        // antes dela continua com o que ja tinha aberto, convertido uma vez.
+        {
+            perfil_t guarda[N_PERFIS];
+            int pa = perfil_atual;
+            memcpy(guarda, perfis, sizeof guarda);
+            memset(perfis, 0, sizeof perfis);
+            snprintf(perfis[0].nome, sizeof perfis[0].nome, "VELHO");
+            perfis[0].nivel = 2;                       // venceu o Normal e o Nivel 1 (o Barao do Nivel 1 tambem)
+            perfil_atual = 0; perfis_salva();          // (sem a marca: como um perfil gravado pela v1.63)
+            memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+            CONFERE(ABRE_ADESIVO[AD_FRAGIL].nivel == 7 && ABRE_ADESIVO[AD_FRAGIL].chefe == CH_DONA && ABRE_ADESIVO[AD_CHICLETE].nivel == 10
+                    && ABRE_ADESIVO[AD_AVESSO].nivel == 2 && ABRE_ADESIVO[AD_AVESSO].chefe == CH_DONA && ABRE_ADESIVO[AD_BIS].nivel == 9
+                    && ABRE_ADESIVO[AD_PATINHO].nivel == 4 && ABRE_ADESIVO[AD_BUSSOLA].nivel == 8 && ABRE_ADESIVO[AD_ESTRELINHA].nivel == 1
+                    && ABRE_ADESIVO[AD_CORRENTE].nivel == 3 && ABRE_ADESIVO[AD_CORRENTE].chefe == CH_CRUPIE, "a tabela da v1.64");
+            CONFERE((perfis[0].cq_reserva[2] & RES_TAB164) && adesivo_liberado(AD_FRAGIL) && adesivo_liberado(AD_CORRENTE)
+                    && adesivo_liberado(AD_VELCRO) && adesivo_liberado(AD_BIS),
+                    "perfil de antes, no Nivel 2: o Fragil, a Corrente, o Velcro e o Bis continuam abertos");
+            CONFERE(!adesivo_liberado(AD_BARRO) && !adesivo_liberado(AD_CHICLETE) && !adesivo_liberado(AD_BUSSOLA),
+                    "o Barro, o Chiclete e a Bussola, que ainda nao tinha aberto, seguem para a tabela nova");
+            CONFERE(adesivo_liberado(AD_AVESSO) && adesivo_liberado(AD_ESTRELINHA), "e o que a tabela nova abre antes ja abre");
+            uint8_t leg[8];
+            memcpy(leg, perfis[0].legado, sizeof leg);
+            perfis[0].nivel = 4;                       // a conversao e uma vez so: subir de nivel nao a refaz
+            perfis_salva(); memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+            CONFERE(!memcmp(leg, perfis[0].legado, sizeof leg) && !adesivo_liberado(AD_BARRO), "convertido uma vez so");
+            // O perfil novo nasce marcado: vencer o Crupie no Normal nao abre o Fragil (agora da Dona).
+            memset(perfis, 0, sizeof perfis);
+            snprintf(perfis[0].nome, sizeof perfis[0].nome, "NOVO"); perfis[0].cq_reserva[2] |= RES_TAB164;
+            perfis[0].chefes[0] = 1;
+            perfis_salva(); memset(perfis, 0, sizeof perfis); perfis_lidos = false; perfis_le();
+            CONFERE(adesivo_liberado(AD_GORJETA) && !adesivo_liberado(AD_FRAGIL), "o perfil novo segue so a tabela nova");
+            memcpy(perfis, guarda, sizeof guarda); perfil_atual = pa; perfis_salva();
+        }
         CONFERE(!strcmp(chave_run(), "desafio2"), "perfil 2 grava em %s", chave_run());
         CONFERE(dado_liberado(D_FARTURA) && !dado_liberado(D_ESPELHO) && amuleto_liberado(A_COROA)
                 && !amuleto_liberado(A_CUPOM), "o que abre com o nivel 5");
@@ -4478,6 +4513,7 @@ int main(void)
             perfil_t *p = &perfis[i];
             snprintf(p->nome, sizeof p->nome, "%.10s", i == 0 ? "ABCDEFGHIJ" : i == 1 ? "ZZZZ ZZZZZ" : "1234567890");
             p->avatar = (uint8_t)(AV_N - 1); p->nivel = N_NIVEIS;
+            p->cq_reserva[2] |= RES_TAB164;
             memset(p->venceu, 255, sizeof p->venceu);
             p->runs = p->partidas = 65535; p->marcos = 0xFF;
             memset(p->chefes, 0xFF, sizeof p->chefes);
@@ -6352,10 +6388,10 @@ int main(void)
                     if (chefe_do_dado(t) == CH_CRUPIE && dc < 0) dc = t;
                     if (chefe_do_dado(t) == CH_DONA && dd < 0) dd = t;
                 }
-            // Os adesivos do Nivel 3: o Barro com o Crupie, o Transparente com o Barao.
-            CONFERE(nivel_do_adesivo(AD_BARRO) == 3 && chefe_do_adesivo(AD_BARRO) == CH_CRUPIE
+            // Os adesivos do Nivel 3: a Corrente com o Crupie, o Transparente com o Barao.
+            CONFERE(nivel_do_adesivo(AD_CORRENTE) == 3 && chefe_do_adesivo(AD_CORRENTE) == CH_CRUPIE
                     && nivel_do_adesivo(AD_TRANSPARENTE) == 3 && chefe_do_adesivo(AD_TRANSPARENTE) == CH_BARAO, "os adesivos do Nivel 3");
-            CONFERE(dc >= 0 && dd >= 0 && !dado_liberado(dc) && !adesivo_liberado(AD_BARRO) && !adesivo_liberado(AD_TRANSPARENTE),
+            CONFERE(dc >= 0 && dd >= 0 && !dado_liberado(dc) && !adesivo_liberado(AD_CORRENTE) && !adesivo_liberado(AD_TRANSPARENTE),
                     "Nivel 2: o pedaco do Nivel 3 ainda fechado");
             {                                        // o Relogio de Bolso e de conquista: o amuleto da Dona no Nivel 3 e a Trinca
                 novidade_t pdn[PEDACO_MAX];
@@ -6367,7 +6403,7 @@ int main(void)
             J[0].n_col = run.n_col; memcpy(J[0].col, run.col, sizeof run.col);
             venc_partida = 0;
             des_resultado();
-            CONFERE(dado_liberado(dc) && !dado_liberado(dd) && adesivo_liberado(AD_BARRO) && !adesivo_liberado(AD_TRANSPARENTE)
+            CONFERE(dado_liberado(dc) && !dado_liberado(dd) && adesivo_liberado(AD_CORRENTE) && !adesivo_liberado(AD_TRANSPARENTE)
                     && (pf->chefes[2] & 1) && des_chefe_novo, "o Crupie devia abrir os comuns e o adesivo dele");
             des_apos_fim();
             novidade_t pc[PEDACO_MAX];

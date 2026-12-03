@@ -20,7 +20,7 @@ enum { AD_NADA, AD_CHUMBO, AD_REFLEXIVO, AD_CONFETE, AD_ELETRONICO, AD_TRANSPARE
 
 #define AD_SEM_FUNDO 1                          // o Transparente: so o contorno de vidro
 #define FERMENTO_MAX 20
-#define FERMENTO_CADA 2                         // o Fermento: +2, +4, +6... a cada vez
+#define FERMENTO_CADA 1                         // o Fermento: +1, +2, +3... a cada vez (a run inteira)
 #define FIGURINHA_MAX 31                        // as figurinhas que um dado junta (peca_t.figurinha; uma por rodada)
 #define PATINHO_PONTOS 2                        // o Patinho Feio: -2 no lado dele, +2 em outro
 #define SELO_PONTOS 5                           // o que o lacre do Selo paga no proximo lance valendo
@@ -79,7 +79,7 @@ static const adesivo_t ADESIVO[AD_N] = {
     [AD_RASPADINHA]   = { "Raspadinha", "tirando este lado, se terminar", "válido: +10, e o adesivo sai", 2, 0,
                           RGB(206, 180, 218), RGB(252, 248, 236), RGB(54, 36, 74),
                           { "#######", "#..#..#", "#.###.#", "#..#..#", "#.#.#.#", "#######", "......." } },
-    [AD_FERMENTO]     = { "Fermento", "tirando este lado, se válido:", "+2, +4, +6... crescendo a cada vez", 5, 6,
+    [AD_FERMENTO]     = { "Fermento", "tirando este lado, se válido:", "+1, +2, +3... crescendo a cada vez", 5, 6,
                           RGB(238, 162, 74), RGB(246, 222, 132), RGB(56, 32, 20),
                           { "...#...", "..###..", ".#####.", "...#...", "..###..", ".#####.", "#######" } },
     [AD_BIS]          = { "Bis", "tirando este lado: a próxima", "rodada leva +1 dado na sequência", 4, 2,
@@ -279,6 +279,29 @@ static int remenda(const peca_t *p, int lado)
     }
     return v;
 }
+// A Prensa (amuleto): o lado 1 de cada dado de quem a tem vale 3, como se
+// tivesse um Remendo ali. O dado fica no lado 1 (nao vira): o adesivo desse
+// lado age como sempre, e o numero que a sequencia e os poderes leem e o 3 -
+// nada do que age "tirando 1" acontece. Um Remendo de verdade no lado 1 nao
+// soma de novo (o lado ja vale 3); a Moldura ali parte do 3 e soma os 2 do
+// Remendo vizinho (o do lado 2). No Universo nada interfere, e o Vazio so tem
+// o lado do 0: nos dois ela nao age.
+static bool prensa_vale(int j, int t)
+{
+    return tem_am(j, A_PRENSA) && TIPO[t].efeito != EF_UNIVERSO && TIPO[t].efeito != EF_VAZIO;
+}
+static int remenda_prensa(const peca_t *p, int lado, bool prensa)
+{
+    if (!prensa || lado != 1) return remenda(p, lado);
+    bool vizinho = p && ad_no_lado(p, 1) == AD_MOLDURA && ad_lado_max(p->tipo) >= 2 && ad_no_lado(p, 2) == AD_REMENDO;
+    return vizinho ? 5 : 3;
+}
+// O numero que o lado tira no dado de tipo t do jogador j (com a Prensa dele).
+static int remenda_de(int j, int t, const peca_t *p, int lado) { return remenda_prensa(p, lado, prensa_vale(j, t)); }
+// O lance em curso e de um dado de quem tem a Prensa: quem rola (lanca_do_dado
+// e os outros que chamam o sorteio) liga e desliga, como o lance_no_maximo.
+static bool lance_prensa;
+static int remenda_lance(const peca_t *p, int lado) { return remenda_prensa(p, lado, lance_prensa); }
 static void ad_cola(peca_t *p, int lado, int a)
 {
     if (lado >= 1 && lado <= AD_LADOS) p->ad[lado - 1] = (uint8_t)a;
@@ -476,7 +499,7 @@ static const char *const AD_TEXTO[AD_N] = {
     [AD_LOBO]         = "Tirando este lado: -2 pontos para o oponente.",
     [AD_REMENDO]      = "Este lado tira 2 a mais: um 3 vira 5.",
     [AD_RASPADINHA]   = "Tirando este lado, se o dado terminar válido: +10 pontos, e o adesivo sai do dado.",
-    [AD_FERMENTO]     = "Tirando este lado, se o dado terminar válido: +2, e a cada vez ele cresce (+4, +6...).",
+    [AD_FERMENTO]     = "Tirando este lado, se o dado terminar válido: +1, e a cada vez ele cresce (+2, +3...).",
     [AD_BIS]          = "Tirando este lado: na próxima rodada, a sua sequência leva 1 dado a mais.",
     [AD_MIRA]         = "Tirando este lado, se o dado terminar válido: anula o menor dado válido do oponente.",
     [AD_AVESSO]       = "Tirando este lado, o dado vira para o lado oposto.",

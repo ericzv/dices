@@ -956,8 +956,9 @@ static void desenha_lance(void)
             if (a) {
                 ad_face = a;
                 ad_face_aceso = !fixo_l || (v->etapa && (int)(v->t_etapa * 12) % 2 == 0);
-                if (!fixo_l) mostra += remenda(pc, lv) - lv;       // o Remendo (e o vizinho da Moldura)
             }
+            // O Remendo (e o vizinho da Moldura); com a Prensa do dono, o lado 1 mostra o 3.
+            if (!fixo_l && lv) mostra += remenda_de(v->dono, t, pc, lv) - lv;
             if (v->etapa == 1 && v->t_etapa > AD_MOSTRA) {    // o Avesso: pula girando meia volta
                 float q = fminf(1, (v->t_etapa - AD_MOSTRA) / AD_VIRA), s = sinf(q * 3.1416f);
                 bob -= s * 14;
@@ -2191,7 +2192,7 @@ static void desenha_fila(int j)
             if (vira < 0 && pv) {
                 int lo = ad_oposto(pv->tipo, f->lado[k]);
                 ad_face = ad_no_lado(pv, lo);
-                face = remenda(pv, lo);
+                face = remenda_de(j, pv->tipo, pv, lo);
             }
         }
         // A Onda que juntou 9 vira Tsunami no meio do evento dela (e fica).
@@ -3267,6 +3268,44 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
             char t[32];
             snprintf(t, sizeof t, "pegou no lado %d", bi < J[e->de_j].n_col ? lado_mostra(J[e->de_j].col[bi].tipo, l) : l);
             pega_rotulo(tx, ty, q, t, VERDE[0]);
+        }
+        break;
+    }
+    case AD_XEROX: {                                            // a copiadora: a luz passa pelo dado, sai a folha com o
+        int q = e->alvo_j, bi = e->bolsa_i, l = pega_lado(e->bolsa_lados), tx, ty;   // adesivo copiado, que voa ate o dado
+        bool pegou = bi != 0xFF && q >= 0 && q < 2 && bi < J[q].n_col;              // da bolsa que ganha a copia
+        int b = pegou ? ad_no_lado(&J[q].col[bi], l) : AD_NADA;
+        float vida = (p - 0.40f) / 0.60f;
+        bool colou = pegou && p > 0.64f;
+        if (pegou) pega_mostra(q, bi, l, b, vida, colou, 0, -1, 0, &tx, &ty);
+        else { tx = bolsa_x(); ty = bolsa_y(q); }
+        static const uint16_t LUZ = RGB(196, 255, 206);
+        if (p < 0.34f) {                                        // a luz verde da copiadora: desce e sobe pelo dado
+            float s = p / 0.34f, v = s < 0.5f ? s * 2 : 2 - s * 2;
+            int y = ay - R_DADO + (int)(v * 2 * R_DADO);
+            gfx_rect_alfa(ax - R_DADO - 3, y - 2, 2 * R_DADO + 7, 5, LUZ, 110);
+            gfx_rect(ax - R_DADO - 3, y, 2 * R_DADO + 7, 1, C_BRANCO);
+        }
+        if (pegou && b && p > 0.22f && p < 0.70f) {             // a folha: sai do dado e voa num arco ate a bolsa
+            float q2 = (p - 0.22f) / 0.42f, s2 = q2 > 1 ? 1 : q2 * q2 * (3 - 2 * q2);
+            int fx = ax + (int)((tx - ax) * s2), fy = ay + (int)((ty - ay) * s2 - sinf(s2 * 3.1416f) * 34);
+            int w = 19, h = 23;                                   // a folha: papel com a borda e o adesivo impresso no meio
+            gfx_rect(fx - w / 2 + 2, fy - h / 2 + 2, w, h, C_SOMBRA);
+            gfx_rect(fx - w / 2 - 1, fy - h / 2 - 1, w + 2, h + 2, RGB(170, 160, 140));
+            gfx_rect(fx - w / 2, fy - h / 2, w, h, RGB(244, 240, 228));
+            gfx_rect(fx + w / 2 - 4, fy - h / 2, 4, 4, RGB(206, 198, 180));   // a dobrinha do canto
+            ad_solto_d(fx, fy, b, 1, 0);
+        }
+        if (colou && p < 0.95f) {                               // colou: o brilho da copia e o rotulo sobe
+            float q3 = (p - 0.64f) / 0.31f;
+            for (int i = 0; i < 8; i++) {
+                float an = i * 0.785f + q3 * 2;
+                int rr = 10 + (int)(q3 * 14);
+                if ((i + (int)(t_fase * 12)) % 2) gfx_rect(tx + (int)(cosf(an) * rr), ty + (int)(sinf(an) * rr * 0.8f), 2, 2, LUZ);
+            }
+            char t[48];
+            snprintf(t, sizeof t, "copiou no lado %d", lado_mostra(J[q].col[bi].tipo, l));
+            pega_rotulo(tx, ty, q3, t, LUZ);
         }
         break;
     }

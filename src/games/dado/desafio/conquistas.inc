@@ -238,6 +238,7 @@ static void perfil_restaura(perfil_t *p)
     for (int c = 0; c < CQ_N; c++)
         if (CONQ[c].k == CQK_BOLSA && cq_aberta_de(p, c)) p->bolsas |= (uint32_t)1 << CONQ[c].item;
     if (p->cq_reserva[2] & RES_LIXO_VISTA) p->bolsas_vistas |= (uint32_t)1 << B_LIXO;
+    tabela_164(p);                               // os adesivos que a tabela da v1.64 abre mais tarde (perfis.inc)
 }
 
 // A medalha de latao: o sinal de conquista (na Colecao e, no mapa, sobre a

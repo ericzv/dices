@@ -148,6 +148,7 @@ static bool des_tecla(int k, int e)
             memset(p, 0, sizeof *p);
             snprintf(p->nome, sizeof p->nome, "%s", pf_nome);
             p->avatar = (uint8_t)pf_avatar;
+            p->cq_reserva[2] |= RES_TAB164;          // nasce com a tabela de hoje: nada a guardar da de antes
             som_toca(SOM_PREMIO);
             des_entra_perfil(pf_cur);
             return true;

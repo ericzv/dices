@@ -137,7 +137,7 @@ void dado_passo(float dt)
             float a = dt * 5 > 1 ? 1 : dt * 5;
             if (sacode > 0) sacode -= dt / 0.85f;
             if (sacode < 0) sacode = 0;
-            for (int i = 0; i < n_voo; i++) {
+            for (int i = 0; i < n_voo && i < 2; i++) {
                 voo[i].x += (ALVO[i][0] - voo[i].x) * a;
                 voo[i].y += (ALVO[i][1] - voo[i].y) * a;
                 voo[i].giro *= 1 - a;

@@ -500,17 +500,22 @@ static const abre_t ABRE_DADO[D_N] = {
     [D_CAVALO] = { 9, CH_CRUPIE }, [D_FOGO] = { 9, CH_CRUPIE }, [D_PACTO] = { 9, CH_DONA }, [D_MATRIOSKA] = { 9, CH_BARAO }, [D_FICHA_CORINGA] = { 9, CH_CORINGA },   // Nivel 9
     [D_GARIMPEIRO] = { 10, CH_CRUPIE }, [D_AUTOFAGIA] = { 10, CH_DONA }, [D_MEDUSA] = { 10, CH_BARAO }, [D_BERSERKER] = { 10, CH_CORINGA },   // Nivel 10
 };
+// (v1.64: o dono trocou o Bis com o Avesso, a Bussola com o Patinho Feio, a
+// Corrente com a Estrelinha, e pos o Fragil, o Velcro, o Barro e o Chiclete
+// com a Dona, nos niveis 7 a 10. O que ja estava aberto pela tabela de antes
+// fica aberto: tabela_164.)
 static const abre_t ABRE_ADESIVO[AD_N] = {
-    [AD_GORJETA] = { 1, CH_CRUPIE }, [AD_FRAGIL] = { 1, CH_CRUPIE }, [AD_BOMBA] = { 1, CH_DONA }, [AD_CORRENTE] = { 1, CH_BARAO },   // Nivel 1
-    [AD_VELCRO] = { 2, CH_CRUPIE }, [AD_TIQUETE] = { 2, CH_CRUPIE }, [AD_BIS] = { 2, CH_DONA }, [AD_IMPERMEAVEL] = { 2, CH_BARAO },   // Nivel 2
-    [AD_BARRO] = { 3, CH_CRUPIE }, [AD_ESTRELINHA] = { 3, CH_CRUPIE }, [AD_LENTICULAR] = { 3, CH_DONA }, [AD_TRANSPARENTE] = { 3, CH_BARAO },   // Nivel 3
-    [AD_CHICLETE] = { 4, CH_CRUPIE }, [AD_IMANTADO] = { 4, CH_CRUPIE }, [AD_MASSINHA] = { 4, CH_DONA }, [AD_BUSSOLA] = { 4, CH_BARAO },   // Nivel 4
+    [AD_GORJETA] = { 1, CH_CRUPIE }, [AD_BOMBA] = { 1, CH_DONA }, [AD_ESTRELINHA] = { 1, CH_BARAO },   // Nivel 1
+    [AD_TIQUETE] = { 2, CH_CRUPIE }, [AD_AVESSO] = { 2, CH_DONA }, [AD_IMPERMEAVEL] = { 2, CH_BARAO },   // Nivel 2
+    [AD_CORRENTE] = { 3, CH_CRUPIE }, [AD_LENTICULAR] = { 3, CH_DONA }, [AD_TRANSPARENTE] = { 3, CH_BARAO },   // Nivel 3
+    [AD_IMANTADO] = { 4, CH_CRUPIE }, [AD_MASSINHA] = { 4, CH_DONA }, [AD_PATINHO] = { 4, CH_BARAO },   // Nivel 4
     [AD_CORRETIVO] = { 5, CH_CRUPIE }, [AD_CASCA] = { 5, CH_CRUPIE }, [AD_CARBONO] = { 5, CH_DONA }, [AD_MOLDURA] = { 5, CH_BARAO },   // Nivel 5
     [AD_POSTIT] = { 6, CH_CRUPIE }, [AD_COLEIRA] = { 6, CH_DONA }, [AD_FERMENTO] = { 6, CH_BARAO },   // Nivel 6
-    [AD_XEROX] = { 7, CH_CRUPIE }, [AD_NEON] = { 7, CH_BARAO }, [AD_CHUMBO] = { 7, CH_CORINGA },   // Nivel 7
-    [AD_RATOEIRA] = { 8, CH_CRUPIE }, [AD_PATINHO] = { 8, CH_BARAO }, [AD_NOTA_DEZ] = { 8, CH_CORINGA },   // Nivel 8
-    [AD_AVESSO] = { 9, CH_CRUPIE }, [AD_HOLOGRAFICO] = { 9, CH_BARAO }, [AD_CARIMBO] = { 9, CH_CORINGA },   // Nivel 9
-    [AD_ETIQUETA] = { 10, CH_CRUPIE }, [AD_DUPLA] = { 10, CH_BARAO }, [AD_BILHETE] = { 10, CH_CORINGA },   // Nivel 10
+    [AD_XEROX] = { 7, CH_CRUPIE }, [AD_FRAGIL] = { 7, CH_DONA }, [AD_NEON] = { 7, CH_BARAO }, [AD_CHUMBO] = { 7, CH_CORINGA },   // Nivel 7
+    [AD_RATOEIRA] = { 8, CH_CRUPIE }, [AD_VELCRO] = { 8, CH_DONA }, [AD_BUSSOLA] = { 8, CH_BARAO }, [AD_NOTA_DEZ] = { 8, CH_CORINGA },   // Nivel 8
+    [AD_BIS] = { 9, CH_CRUPIE }, [AD_BARRO] = { 9, CH_DONA }, [AD_HOLOGRAFICO] = { 9, CH_BARAO }, [AD_CARIMBO] = { 9, CH_CORINGA },   // Nivel 9
+    [AD_ETIQUETA] = { 10, CH_CRUPIE }, [AD_CHICLETE] = { 10, CH_DONA }, [AD_DUPLA] = { 10, CH_BARAO }, [AD_BILHETE] = { 10, CH_CORINGA },   // Nivel 10
+    [AD_SUJEIRA] = { 9, CH_DONA },               // (nao se vende: abre com o Barro, na Colecao)
 };
 // Os amuletos: a Dona traz um em cada nivel.
 static const uint8_t NIVEL_AMULETO[A_N] = {
@@ -542,7 +547,10 @@ static const struct { uint8_t k, id; } LEGADO[] = {
     { LG_ADESIVO, AD_PATINHO }, { LG_ADESIVO, AD_NOTA_DEZ }, { LG_ADESIVO, AD_AVESSO }, { LG_ADESIVO, AD_HOLOGRAFICO },
     { LG_ADESIVO, AD_CARIMBO }, { LG_ADESIVO, AD_ETIQUETA }, { LG_ADESIVO, AD_DUPLA }, { LG_ADESIVO, AD_BILHETE },
     { LG_AMULETO, A_DESFORRA }, { LG_AMULETO, A_TRINCA }, { LG_AMULETO, A_CONTRATO }, { LG_AMULETO, A_CORRIMAO },
-    { LG_AMULETO, A_ABRE_ALAS }, { LG_AMULETO, A_PIRAMIDE } };
+    { LG_AMULETO, A_ABRE_ALAS }, { LG_AMULETO, A_PIRAMIDE },
+    // (v1.64: os que a tabela nova abre mais tarde - o Bis, a Bussola e a
+    // Corrente ja estavam na lista.)
+    { LG_ADESIVO, AD_FRAGIL }, { LG_ADESIVO, AD_VELCRO }, { LG_ADESIVO, AD_BARRO }, { LG_ADESIVO, AD_CHICLETE } };
 #define N_LEGADO ((int)(sizeof LEGADO / sizeof LEGADO[0]))
 _Static_assert(sizeof LEGADO / sizeof LEGADO[0] <= 8 * sizeof ((perfil_t *)0)->legado, "o legado cabe no perfil");
 static bool legado_de(const perfil_t *p, int k, int id)
@@ -550,6 +558,27 @@ static bool legado_de(const perfil_t *p, int k, int id)
     for (int i = 0; i < N_LEGADO; i++)
         if (LEGADO[i].k == k && LEGADO[i].id == id) return p->legado[i >> 3] >> (i & 7) & 1;
     return false;
+}
+// Marca no legado o item (k, id) da lista: fica aberto.
+static void legado_marca(perfil_t *p, int k, int id)
+{
+    for (int i = 0; i < N_LEGADO; i++)
+        if (LEGADO[i].k == k && LEGADO[i].id == id) p->legado[i >> 3] |= (uint8_t)(1u << (i & 7));
+}
+// A tabela da v1.64 abre mais tarde sete adesivos (ou com outro chefe). Quem
+// ja os tinha abertos pela tabela de antes (a da v1.26 ate a v1.63) continua
+// com eles: uma vez por perfil, marcado na reserva (cq_reserva[2], RES_TAB164;
+// o perfil novo ja nasce marcado - nao ha o que guardar).
+#define RES_TAB164 2                             // cq_reserva[2], bit 1
+static void tabela_164(perfil_t *p)
+{
+    static const struct { uint8_t a, nivel, chefe; } ANTES[] = {
+        { AD_FRAGIL, 1, CH_CRUPIE }, { AD_CORRENTE, 1, CH_BARAO }, { AD_VELCRO, 2, CH_CRUPIE }, { AD_BIS, 2, CH_DONA },
+        { AD_BARRO, 3, CH_CRUPIE }, { AD_CHICLETE, 4, CH_CRUPIE }, { AD_BUSSOLA, 4, CH_BARAO } };
+    if (!p->nome[0] || (p->cq_reserva[2] & RES_TAB164)) return;
+    for (unsigned i = 0; i < sizeof ANTES / sizeof ANTES[0]; i++)
+        if (chefe_abriu_de(p, ANTES[i].nivel - 1, ANTES[i].chefe)) legado_marca(p, LG_ADESIVO, ANTES[i].a);
+    p->cq_reserva[2] |= RES_TAB164;
 }
 // Na conversao de um perfil de antes da v1.26: o que a regra de antes ja
 // tinha aberto entra no legado.

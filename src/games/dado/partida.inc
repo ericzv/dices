@@ -552,7 +552,7 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     *lado = x;
     switch (TIPO[t].efeito) {
     case EF_VICIADO: {                       // dois lances; fica o maior
-        int y = r(lados), vx = remenda(p, x), vy = remenda(p, y);
+        int y = r(lados), vx = remenda_lance(p, x), vy = remenda_lance(p, y);
         if (vy > vx) { *lado = y; *menor = vx; return vy; }
         *menor = vy;
         return vx;
@@ -560,17 +560,17 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_SORTE_REVES: {                   // o d12 da Sorte menos o d4 do Reves
         int b = r(SR_REVES);
         *menor = b;
-        return remenda(p, x) - b;
+        return remenda_lance(p, x) - b;
     }
     case EF_EXPLODE: {                       // o 8 (ou mais, remendado) rola de novo e soma
-        int n = remenda(p, x), g = 0;
+        int n = remenda_lance(p, x), g = 0;
         x = n;
         while (n >= lados && g++ < 3) { n = r(lados); x += n; }
         return x;
     }
     case EF_MATRIOSKA: {                     // abre: o d8 com 6 a 8 solta um d6; o d6 com 5 ou 6, um d4; o d4 com 4, um d2
         static const uint8_t DENTRO[3] = { 6, 4, 2 }, ABRE[3] = { 6, 5, 4 };
-        int n = remenda(p, x), soma = n, nb = 0;
+        int n = remenda_lance(p, x), soma = n, nb = 0;
         uint16_t b = 0;
         while (nb < 3 && n >= ABRE[nb]) {
             n = r(DENTRO[nb]);
@@ -589,7 +589,7 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_VAZIO:    *lado = 1; return ad_no_lado(p, 1) == AD_REMENDO ? 2 : 0;   // um lado so: o do 0
     default: break;
     }
-    return remenda(p, *lado);
+    return remenda_lance(p, *lado);
 }
 static int sorteia_valor(int t, int fixo, int (*r)(int), int *menor)
 {
@@ -636,7 +636,7 @@ static int sorteia_peca(int t, int fixo, const peca_t *p, int (*r)(int), int *me
         // segundo tambem passa pelo Chumbo, pelo Avesso e pela Nota Dez. Fica o
         // maior (com o Remendo); 'antes' e o do que ficou.
         int b, y = pousa_lado(t, p, r(TIPO[t].lados), r, &b);
-        int vx = remenda(p, x0), vy = remenda(p, y);
+        int vx = remenda_lance(p, x0), vy = remenda_lance(p, y);
         if (vy > vx) { *lado = y; *menor = vx; *antes = b; }
         else         { *lado = x0; *menor = vy; }
         int x = vy > vx ? vy : vx;
@@ -648,8 +648,8 @@ static int sorteia_peca(int t, int fixo, const peca_t *p, int (*r)(int), int *me
     // com o Avesso (o 1 vira 12) e com a Nota Dez, como os outros.
     if (p && ef == EF_PREVISIVEL && *lado >= ad_lado_min(t) && *lado <= ad_lado_max(t)) {
         int a = ad_no_lado(p, *lado);
-        if (a == AD_AVESSO) { *antes = *lado; *lado = ad_oposto(t, *lado); x = remenda(p, *lado); }
-        else if (a == AD_NOTA_DEZ && *lado != ad_lado_max(t)) { *antes = *lado; *lado = ad_lado_max(t); x = remenda(p, *lado); }
+        if (a == AD_AVESSO) { *antes = *lado; *lado = ad_oposto(t, *lado); x = remenda_lance(p, *lado); }
+        else if (a == AD_NOTA_DEZ && *lado != ad_lado_max(t)) { *antes = *lado; *lado = ad_lado_max(t); x = remenda_lance(p, *lado); }
     }
     if (*lado < ad_lado_min(t) || *lado > ad_lado_max(t)) *lado = 0;
     return x;
@@ -747,6 +747,8 @@ static bool estilingue_armado(int j, int k)
 static lance_t lanca_do_dado(int j, int k, int t, int fixo, const peca_t *pc, int (*r)(int), int *fora)
 {
     lance_no_maximo = estilingue_armado(j, k);
+    bool prensa0 = lance_prensa;
+    lance_prensa = prensa_vale(j, t);            // a Prensa: o lado 1 vale 3 em todos os lances deste dado
     lance_t l = lanca_peca(t, fixo, pc, r);
     *fora = -1;
     int ef = TIPO[t].efeito;
@@ -770,6 +772,7 @@ static lance_t lanca_do_dado(int j, int k, int t, int fixo, const peca_t *pc, in
     l.n_re = (uint8_t)nre;
     for (int i = 0; i < nre; i++) { l.re_x[i] = rx[i]; l.re_lado[i] = (uint8_t)rl[i]; }
     lance_no_maximo = false;
+    lance_prensa = prensa0;
     return l;
 }
 
@@ -819,7 +822,8 @@ static int viradas_oculto(int j, int k, virada_t *out)
     const peca_t *p = peca_fila(j, k);
     bool cal = k > 0 && tipo_de(j, k - 1) == D_CALIBRE;
     uint16_t bon = bonecas_ult;
-    bool maxi = lance_no_maximo;
+    bool maxi = lance_no_maximo, prensa0 = lance_prensa;
+    lance_prensa = prensa_vale(j, t);
     int n = 0, caminhos = 0;
     enum_n = 0;
     do {
@@ -841,6 +845,7 @@ static int viradas_oculto(int j, int k, virada_t *out)
         }
     } while (n >= 0 && ++caminhos < 600 && enum_proximo());
     lance_no_maximo = maxi;
+    lance_prensa = prensa0;
     bonecas_ult = bon;
     return n < 0 || caminhos >= 600 ? 0 : n;
 }
@@ -1031,6 +1036,7 @@ static void lanca_proximo(void)
     int fora;                                // o giro do Piao (ou o quique da Gelatina) que ficou de fora (so na IA)
     lance_t l = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora);
     int postit = -1;                         // o lance que o Post-it (ou a Casca) descartou
+    int postit_menor = 0;                    // e, no Viciado, o outro dado desse lance (rolou dois tambem)
     bool tem_postit = k > 0 && ad_fila(vez, k - 1) == AD_POSTIT;
     // A Casca de Banana do oponente: no 4o dado (com mais cascas, do 3o, do
     // 2o, do 1o), o lance escorrega - rola duas vezes e fica o menor. A bolha
@@ -1050,17 +1056,17 @@ static void lanca_proximo(void)
     if (tem_postit) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
         if (l2.x > l.x) { lance_t c = l; l = l2; l2 = c; }
-        postit = l2.x;
+        postit = l2.x; postit_menor = l2.menor;
         som_toca(som_adesivo(AD_POSTIT));
     } else if (tem_bussola && casca != 1) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
-        if (ad_no_lado(pc, l2.lado) || l2.x > l.x) { postit = l.x; l = l2; }
-        else postit = l2.x;
+        if (ad_no_lado(pc, l2.lado) || l2.x > l.x) { postit = l.x; postit_menor = l.menor; l = l2; }
+        else { postit = l2.x; postit_menor = l2.menor; }
         som_toca(som_adesivo(AD_BUSSOLA));
     } else if (casca == 1) {
         lance_t l2 = lanca_do_dado(vez, k, t, f->fixo[k], pc, rola, &fora2);
         if (l2.x < l.x) { lance_t c = l; l = l2; l2 = c; }
-        postit = l2.x;
+        postit = l2.x; postit_menor = l2.menor;
     }
     f->bonecas[k] = l.bonecas;
     int x = l.x, menor = l.menor, lado = l.lado;
@@ -1176,6 +1182,29 @@ static void lanca_proximo(void)
         w->face = rola_v(lados);
         n_voo = 2;
     }
+    // O Viciado com o Post-it (ou a Casca, ou a Bussola): o outro lance tambem
+    // rolou os seus dois dados - os dois caem ao lado, fantasmas, alem do
+    // menor do lance que ficou (quatro na mesa).
+    if (menor && postit >= 0 && TIPO[t].efeito == EF_VICIADO) {
+        for (int q = 0; q < 2 && n_voo < N_VOO; q++) {
+            int val = q ? postit_menor : postit;
+            if (val <= 0) continue;
+            voo_t *w = &voo[n_voo];
+            *w = *v;
+            w->fantasma = true;
+            w->etapa = 0;
+            w->reflete = false;
+            w->valor = val;
+            w->x = v->x + (v->x < GFX_W / 2 ? 1 : -1) * (q ? 140 : 100);
+            w->y = v->y + (v->y > CENTRO ? -1 : 1) * (q ? 30 : 12);   // para dentro da mesa (nunca na borda)
+            w->vx = -v->vx * (q ? 0.6f : 0.7f) + frnd(-60, 60);
+            w->vy = v->vy * frnd(0.8f, 1.0f);
+            w->spin = q ? v->spin : -v->spin;
+            voo_zera_lance(w);
+            w->face = rola_v(lados);
+            n_voo++;
+        }
+    }
     som_rola_voo(v->tipo, v->dono, v->slot);     // o dado rolando (a moeda girando) ate assentar, no som do acabamento
     t_fase = 0;
     fase = F_ROLANDO;
@@ -1241,7 +1270,7 @@ static bool ad_etapa_passo(float dt)
     // novo; o lance que o Post-it descartou fica onde parou.
     for (int i = 0; i < n_voo; i++) {
         voo_t *w = &voo[i];
-        if (w->fantasma && !v->menor2) continue;
+        if (w->fantasma && (!v->menor2 || i >= 2)) continue;   // (os do Post-it, do 3o em diante, ficam)
         w->parado = false;
         w->pouso = w->t_assenta = 0;
         w->t_face = 0;
@@ -1381,9 +1410,14 @@ static void contadores_ficam(int j, const desfecho_t *d)
         bool vale = d->est[j][k] == V_VALIDO;
         if (conta_lance(p, j, k)) continue;
         if (p->tipo == D_FURIA) p->fixo = (uint8_t)(int8_t)furia_depois(F[j].fixo[k], F[j].valor[k]);
-        else if (p->tipo == D_ONDA && vale) {
-            if (d->onda[j] >> k & 1) { p->tipo = D_TSUNAMI; p->fixo = 0; }
-            else p->fixo = (uint8_t)onda_depois(F[j].fixo[k], F[j].valor[k]);
+        else if (p->tipo == D_ONDA && (vale || p->fixo >= ONDA_VIRA)) {
+            // Guardou 9 (valendo, no fim da rodada): vira Tsunami, com o aviso
+            // da rodada (d->onda). Por garantia, a conta guardada tambem a vira
+            // (o aviso sempre vem junto), e a Onda que tiver 9 guardados vira
+            // no fim de qualquer rodada, valendo ou nao.
+            int g = vale ? onda_depois(F[j].fixo[k], F[j].valor[k]) : p->fixo;
+            if ((d->onda[j] >> k & 1) || g >= ONDA_VIRA) { p->tipo = D_TSUNAMI; p->fixo = 0; }
+            else p->fixo = (uint8_t)g;
         } else if (p->tipo == D_MEIA && vale) p->fixo = 0;                          // pagou: esvazia
         else if (p->tipo == D_MEIA && d->est[j][k] == V_ANULADO) p->fixo = (uint8_t)meia_depois(F[j].fixo[k]);
         else if (p->tipo == D_BALAO && (d->balao[j] >> k & 1)) p->fixo = 0;        // estourou: volta vazio

@@ -680,7 +680,7 @@ static float ia_futuro(int j)
         switch (ad) {
         case AD_RASPADINHA: if (vale) b -= 1.0f; break;      // pagou e sai do dado
         case AD_FRAGIL:     if (!vale) b -= 1.5f; break;     // anulado, o dado quebra
-        case AD_FERMENTO:   if (vale) b += 0.5f; break;      // cresce
+        case AD_FERMENTO:   if (vale) b += 0.25f * FERMENTO_CADA; break;   // cresce
         case AD_FIGURINHA:  if (vale) b += 0.3f; break;      // junta mais uma
         case AD_SELO:       b += 2.0f; break;                // lacrado: +5 no proximo lance valido
         case AD_VELCRO:     b += 0.5f; break;                // volta para a mao

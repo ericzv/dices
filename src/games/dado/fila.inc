@@ -541,7 +541,8 @@ static void aplica_regra(int j, int k)
     if (ef == EF_SORTE_REVES && f->descarte[k]) poe_tag(f, k, "%d-%d", (uint8_t)(v + f->descarte[k]), f->descarte[k]);
     // A Prensa: o lado 1 ja chegou valendo 3 (o lance: remenda_prensa). O 1
     // que vem de outro jeito - copiado (Espelho, Ficha Coringa), aceso
-    // (Digital), parado (Carrossel) ou de conta (Sorte/Reves) - tambem fica 3,
+    // (Digital) ou parado (Carrossel) - tambem fica 3 (a conta do Sorte/Reves
+    // que da 1, nao: a Prensa e o lado 1 da Sorte, nao o resultado 1),
     // sem virar o dado: o lado de cima e o adesivo dele seguem os mesmos, e
     // nada do 1 age (cru tambem deixa de ser 1). Com o dado noutro lado, a
     // etiqueta diz o 3; no lado 1, o proprio dado mostra o 3, como no Remendo.
@@ -551,8 +552,8 @@ static void aplica_regra(int j, int k)
             if (f->cru[k] == 1) f->cru[k] = 3;
             if (f->lado[k] != 1) poe_tag(f, k, "=3");
             am_disparou |= AM_BIT(A_PRENSA);
-        } else if (f->lado[k] == 1 && !f->copiou[k] && v == remenda_de(j, t, peca_fila(j, k), 1))
-            am_disparou |= AM_BIT(A_PRENSA);     // caiu no lado 1: ela fez o 3
+        } else if (f->lado[k] == 1 && !f->copiou[k] && (ef == EF_SORTE_REVES || v == remenda_de(j, t, peca_fila(j, k), 1)))
+            am_disparou |= AM_BIT(A_PRENSA);     // caiu no lado 1: ela fez o 3 (no Sorte/Reves, o da Sorte)
         // (a previa passa por aqui tambem; calcula_desfecho repoe am_disparou)
     }
     // O proprio poder virou o dado para um lado com o Papel
@@ -710,8 +711,13 @@ static void aplica_regra(int j, int k)
             poe_tag(f, k, "%+d", f->bonus[k]);
         }
         if (ef == EF_SACRIFICIO) poe_tag(f, k, "=0");
-        // Onda: a etiqueta diz quanto ela tera guardado se ficar.
-        if (ef == EF_ONDA) poe_tag(f, k, "%d/%d", onda_depois(f->fixo[k], v), ONDA_VIRA);
+        // Onda: na etiqueta, o que ela ja guardou e o que este lance soma se
+        // ela ficar ("5+4/9": guardados 5; valendo, chega a 9 e vira). A copia
+        // (o Coringa, o Camaleao) nao guarda nada: sem etiqueta.
+        if (ef == EF_ONDA && onda_da_bolsa(j, k)) {
+            if (f->fixo[k]) poe_tag(f, k, "%d+%d/%d", f->fixo[k], v, ONDA_VIRA);
+            else poe_tag(f, k, "%d/%d", v, ONDA_VIRA);
+        }
         if (ef == EF_PATINHOS && patinhos_ativo(fixo_de(j, k))) poe_tag(f, k, "x3");
         // Panetone: as frutas da fatia somam no que ele tirou.
         if (ef == EF_PANETONE && f->fruta[k]) {
@@ -795,7 +801,7 @@ static void aplica_regra(int j, int k)
             else        snprintf(veredito, sizeof veredito, "Fúria tirou %d: perde %d, pontua %d (%+d)", v, FURIA_PERDE, vale, f->bonus[k]);
         } else if (ef == EF_FURIA && f->bonus[k]) {
             snprintf(veredito, sizeof veredito, "Fúria pontua %d (%+d guardado)", vale, f->bonus[k]);
-        } else if (ef == EF_ONDA) {
+        } else if (ef == EF_ONDA && onda_da_bolsa(j, k)) {
             int g = onda_depois(f->fixo[k], v);
             if (g >= ONDA_VIRA) snprintf(veredito, sizeof veredito, "Onda chega a %d: se ficar, vira Tsunami!", ONDA_VIRA);
             else snprintf(veredito, sizeof veredito, "Onda pontua %d e guarda (%d de %d)", v, g, ONDA_VIRA);

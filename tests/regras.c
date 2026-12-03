@@ -1385,6 +1385,11 @@ static void prensa_regras(void)
         limpa(); li_sr = 0;
         prensa_lanca(0, 0, rola_sr);
         CONFERE(F[0].valor[0] == (com ? 2 : 0) && F[0].lado[0] == 1, "%s, Sorte/Reves 1-1: %d (lado %d)", q, F[0].valor[0], F[0].lado[0]);
+        lances_sr[0] = 1; lances_sr[1] = 2; li_sr = 0;   // a Sorte no lado 1 menos o Reves 2: com a Prensa, 3 - 2 = 1, e fica 1
+        limpa();
+        prensa_lanca(0, 0, rola_sr);
+        CONFERE(F[0].valor[0] == (com ? 1 : -1) && F[0].lado[0] == 1 && strcmp(F[0].tag[0], "=3"),
+                "%s, Sorte/Reves 1-2: %d (lado %d, %s)", q, F[0].valor[0], F[0].lado[0], F[0].tag[0]);
         lances_sr[0] = 5; lances_sr[1] = 4; li_sr = 0;
         limpa();
         prensa_lanca(0, 0, rola_sr);
@@ -3597,7 +3602,7 @@ int main(void)
                 J[0].col[n0] = (peca_t){ .tipo = D_ONDA, .fixo = 4 };
                 J[0].n_col++;
                 limpa(); F[0].fixo[0] = 4; joga_ad(0, n0, 3); d = fim();
-                CONFERE(d.total[0] == 3 && !strcmp(F[0].tag[0], "7/9") && !d.onda[0], "Onda: pontua 3 e guarda (tag %s, %d)", F[0].tag[0], d.total[0]);
+                CONFERE(d.total[0] == 3 && !strcmp(F[0].tag[0], "4+3/9") && !d.onda[0], "Onda: pontua 3 e guarda (tag %s, %d)", F[0].tag[0], d.total[0]);
                 contadores_ficam(0, &d);
                 CONFERE(J[0].col[n0].tipo == D_ONDA && J[0].col[n0].fixo == 7, "Onda guardou 7 (%d)", J[0].col[n0].fixo);
                 limpa(); F[0].fixo[0] = 7; joga_ad(0, n0, 2); d = fim();

@@ -37,7 +37,6 @@ static int risco(int j)
                 total++;
                 int va = remenda_de(j, t, p, a), vb = ef == EF_VICIADO ? remenda_de(j, t, p, b) : b;
                 int v = ef == EF_VICIADO ? (va > vb ? va : vb) : va - vb;
-                if (v == 1 && ef == EF_VICIADO && prensa_vale(j, t)) v = 3;   // (no Sorte/Reves, a conta que da 1 fica 1)
                 if (cai_depois(j, v, L)) ruins++;
             }
         return ruins * 100 / total;

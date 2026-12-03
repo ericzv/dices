@@ -1411,10 +1411,10 @@ static void contadores_ficam(int j, const desfecho_t *d)
         if (conta_lance(p, j, k)) continue;
         if (p->tipo == D_FURIA) p->fixo = (uint8_t)(int8_t)furia_depois(F[j].fixo[k], F[j].valor[k]);
         else if (p->tipo == D_ONDA && (vale || p->fixo >= ONDA_VIRA)) {
-            // Guardou 9 (valendo, no fim da rodada): vira Tsunami - pelo aviso
-            // da rodada (d->onda) ou pela conta guardada, a que ficar a 9. A
-            // Onda que ja estava com 9 guardados (de uma versao de antes) vira
-            // tambem, valendo ou nao.
+            // Guardou 9 (valendo, no fim da rodada): vira Tsunami, com o aviso
+            // da rodada (d->onda). Por garantia, a conta guardada tambem a vira
+            // (o aviso sempre vem junto), e a Onda que tiver 9 guardados vira
+            // no fim de qualquer rodada, valendo ou nao.
             int g = vale ? onda_depois(F[j].fixo[k], F[j].valor[k]) : p->fixo;
             if ((d->onda[j] >> k & 1) || g >= ONDA_VIRA) { p->tipo = D_TSUNAMI; p->fixo = 0; }
             else p->fixo = (uint8_t)g;

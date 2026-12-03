@@ -4218,6 +4218,22 @@ int main(void)
                 int t = desembrulha(0, 0, sempre_um);
                 CONFERE(t == D_D8 && J[0].col[e0].tipo == D_D8 && embrulho < 0 && F[0].presente[0] == 3,
                         "o embrulho volta a ser o dado ao ser lancado");
+                // Embrulhado, os lados que pegam adesivo (Barro, Infectado,
+                // Xerox, Massinha) sao os do dado de dentro: o d4, ate o 4; o
+                // Digital, so o lado unico.
+                for (int c = 0; c < 2; c++) {
+                    int td = c ? D_DIGITAL : D_D4;
+                    J[0].col[0] = nova_peca(td); J[0].col[1] = nova_peca(td);
+                    embrulha_um();
+                    uint8_t ls[AD_LADOS];
+                    limpa();
+                    int nl = embrulho >= 0 ? pega_lados(0, embrulho, ls) : -1, maior = 0;
+                    for (int i = 0; i < nl; i++) if (ls[i] > maior) maior = ls[i];
+                    CONFERE(embrulho >= 0 && nl == ad_n_lados(td) && maior == ad_lado_max(td),
+                            "embrulhado, o %s pega adesivo so nos lados dele (%d lados, ate o %d)", TIPO[td].nome, nl, maior);
+                    desfaz_embrulho();
+                }
+                J[0].col[0] = nova_peca(D_D8); J[0].col[1] = nova_peca(D_D8);
                 embrulha_um();
                 e0 = embrulho;
                 desfaz_embrulho();

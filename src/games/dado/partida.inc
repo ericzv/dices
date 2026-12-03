@@ -1410,9 +1410,14 @@ static void contadores_ficam(int j, const desfecho_t *d)
         bool vale = d->est[j][k] == V_VALIDO;
         if (conta_lance(p, j, k)) continue;
         if (p->tipo == D_FURIA) p->fixo = (uint8_t)(int8_t)furia_depois(F[j].fixo[k], F[j].valor[k]);
-        else if (p->tipo == D_ONDA && vale) {
-            if (d->onda[j] >> k & 1) { p->tipo = D_TSUNAMI; p->fixo = 0; }
-            else p->fixo = (uint8_t)onda_depois(F[j].fixo[k], F[j].valor[k]);
+        else if (p->tipo == D_ONDA && (vale || p->fixo >= ONDA_VIRA)) {
+            // Guardou 9 (valendo, no fim da rodada): vira Tsunami - pelo aviso
+            // da rodada (d->onda) ou pela conta guardada, a que ficar a 9. A
+            // Onda que ja estava com 9 guardados (de uma versao de antes) vira
+            // tambem, valendo ou nao.
+            int g = vale ? onda_depois(F[j].fixo[k], F[j].valor[k]) : p->fixo;
+            if ((d->onda[j] >> k & 1) || g >= ONDA_VIRA) { p->tipo = D_TSUNAMI; p->fixo = 0; }
+            else p->fixo = (uint8_t)g;
         } else if (p->tipo == D_MEIA && vale) p->fixo = 0;                          // pagou: esvazia
         else if (p->tipo == D_MEIA && d->est[j][k] == V_ANULADO) p->fixo = (uint8_t)meia_depois(F[j].fixo[k]);
         else if (p->tipo == D_BALAO && (d->balao[j] >> k & 1)) p->fixo = 0;        // estourou: volta vazio

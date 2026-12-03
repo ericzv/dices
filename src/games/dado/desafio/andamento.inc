@@ -611,6 +611,7 @@ static void zera_acumuladores(peca_t *col, int n)
         col[i].chiclete = 0;                     // e o Chiclete: so gruda de uma rodada para a outra
         vira_mais_adesivado(&col[i]);            // o Adesivado que o Infectado (ou o Barro) encheu
         if (cosmico(col[i].tipo) && col[i].tipo != D_ASTRO) cosmo_vira(&col[i], D_ASTRO, false);   // o ciclo cosmico recomeca
+        if (col[i].tipo == D_ONDA && col[i].fixo >= ONDA_VIRA) { col[i].tipo = D_TSUNAMI; col[i].fixo = 0; }   // (a que ficou com 9 sem virar)
     }
 }
 

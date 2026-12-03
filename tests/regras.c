@@ -1377,7 +1377,7 @@ static void prensa_regras(void)
         CONFERE(l.x == (com ? 3 : 2) && l.lado == (com ? 1 : 2) && l.menor == (com ? 2 : 1),
                 "%s, Viciado 1 e 2: fica %d (lado %d, descarta %d)", q, l.x, l.lado, l.menor);
         // O Sorte/Reves: a Sorte no lado 1 (3) menos o Reves 1 da 2; e a conta
-        // que da 1 (5 - 4) fica 3, sem o dado virar (segue no lado 5).
+        // que da 1 (5 - 4) fica 1 - a Prensa e o lado 1, nao o resultado 1.
         lances_sr[0] = 1; lances_sr[1] = 1; li_sr = 0;
         int x = sorteia_peca(D_SORTE_REVES, 0, NULL, rola_sr, &menor, &lado, &antes);
         CONFERE(x == 0 && lado == 1, "Sorte/Reves fora de um lance: o sorteio sozinho nao sabe da Prensa (%d, lado %d)", x, lado);
@@ -1388,7 +1388,7 @@ static void prensa_regras(void)
         lances_sr[0] = 5; lances_sr[1] = 4; li_sr = 0;
         limpa();
         prensa_lanca(0, 0, rola_sr);
-        CONFERE(F[0].valor[0] == um && F[0].cru[0] == um && F[0].lado[0] == 5 && (!strcmp(F[0].tag[0], "=3")) == com,
+        CONFERE(F[0].valor[0] == 1 && F[0].cru[0] == 1 && F[0].lado[0] == 5 && strcmp(F[0].tag[0], "=3"),
                 "%s, Sorte/Reves 5-4: %d (lado %d, %s)", q, F[0].valor[0], F[0].lado[0], F[0].tag[0]);
 
         // O Bumerangue no lado 1: com a Prensa e um 3, e nao volta.
@@ -3609,6 +3609,22 @@ int main(void)
                 CONFERE(!d.onda[0], "Onda caida nao vira");
                 contadores_ficam(0, &d);
                 CONFERE(J[0].col[n0].tipo == D_ONDA && J[0].col[n0].fixo == 7, "Onda caida nao guarda");
+                // Guardou 9 valendo: vira, mesmo sem o aviso da rodada (d.onda).
+                limpa(); F[0].fixo[0] = 7; joga_ad(0, n0, 2); d = fim(); d.onda[0] = 0;
+                contadores_ficam(0, &d);
+                CONFERE(J[0].col[n0].tipo == D_TSUNAMI && J[0].col[n0].fixo == 0, "a Onda que guarda 9 vira Tsunami, com ou sem o aviso");
+                // A que ficou com 9 guardados sem virar (versao de antes): vira no
+                // fim da proxima rodada (valendo ou nao) e no comeco da partida.
+                J[0].col[n0] = (peca_t){ .tipo = D_ONDA, .fixo = 9 };
+                limpa(); joga(0, D_D6, 5); F[0].fixo[1] = 9; joga_ad(0, n0, 4); joga(0, D_D4, 1); d = fim();
+                contadores_ficam(0, &d);
+                CONFERE(J[0].col[n0].tipo == D_TSUNAMI, "a Onda com 9 guardados vira no fim da rodada, ate caida");
+                J[0].col[n0] = (peca_t){ .tipo = D_ONDA, .fixo = 9 };
+                zera_acumuladores(&J[0].col[n0], 1);
+                CONFERE(J[0].col[n0].tipo == D_TSUNAMI && J[0].col[n0].fixo == 0, "a Onda com 9 guardados vira no comeco da partida");
+                J[0].col[n0] = (peca_t){ .tipo = D_ONDA, .fixo = 8 };
+                zera_acumuladores(&J[0].col[n0], 1);
+                CONFERE(J[0].col[n0].tipo == D_ONDA && J[0].col[n0].fixo == 8, "a Onda com 8 segue Onda, com os 8");
                 J[0].n_col--;
                 limpa(); F[0].fixo[0] = 8; joga(0, D_ONDA, 4); d = fim();    // sem peca da bolsa (a copia do Coringa): nao vira
                 CONFERE(!d.onda[0], "Onda sem peca nao vira");

@@ -546,7 +546,7 @@ static void aplica_regra(int j, int k)
     // nada do 1 age (cru tambem deixa de ser 1). Com o dado noutro lado, a
     // etiqueta diz o 3; no lado 1, o proprio dado mostra o 3, como no Remendo.
     if (prensa_vale(j, t)) {
-        if (v == 1) {
+        if (v == 1 && ef != EF_SORTE_REVES) {    // (o Sorte/Reves: so a Sorte caindo no lado 1 - a conta que da 1 fica 1)
             v = f->valor[k] = 3;
             if (f->cru[k] == 1) f->cru[k] = 3;
             if (f->lado[k] != 1) poe_tag(f, k, "=3");

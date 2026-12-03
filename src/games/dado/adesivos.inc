@@ -326,10 +326,25 @@ static int ad_quantos(const peca_t *p)
 // Os lados que um tipo mostra: o Lastro so de 4 a 12; o Sorte/Reves, os 12
 // da Sorte.
 // O Vazio tem um lado so (o do 0): cai sempre nele, e e o unico que leva adesivo.
+// O Digital tambem: o numero dele vem do visor, nao do lado; o lado unico, sem
+// numero ("- -", o visor apagado), fica sempre para cima.
 static int ad_lado_min(int t) { return TIPO[t].efeito == EF_LASTRO ? 4 : 1; }
-static int ad_lado_max(int t) { return t == D_VAZIO ? 1 : TIPO[t].lados; }
-// O numero que o lado l mostra ao jogador: o do Vazio e o 0.
-static int lado_mostra(int t, int l) { return t == D_VAZIO ? 0 : l; }
+static int ad_lado_max(int t) { return t == D_VAZIO || t == D_DIGITAL ? 1 : TIPO[t].lados; }
+// O numero que o lado l mostra ao jogador: o do Vazio e o 0; o do Digital,
+// nenhum (LADO_TRACOS: "- -"). t < 0: um dado qualquer (o proprio l).
+#define LADO_TRACOS (-1)
+static int lado_mostra(int t, int l) { return t == D_VAZIO ? 0 : t == D_DIGITAL ? LADO_TRACOS : l; }
+// O mesmo, em texto ("3", "0", "- -"), para os rotulos.
+static const char *lado_txt(int t, int l)
+{
+    static char buf[4][8];
+    static int vez;
+    int v = lado_mostra(t, l);
+    if (v == LADO_TRACOS) return "- -";
+    char *s = buf[vez++ & 3];
+    snprintf(s, sizeof buf[0], "%d", v);
+    return s;
+}
 static int ad_n_lados(int t) { return ad_lado_max(t) - ad_lado_min(t) + 1; }
 // O lado do avesso: o 1 do d6 e o 6; o 4 do Lastro, o 12.
 static int ad_oposto(int t, int lado) { return ad_lado_min(t) + ad_lado_max(t) - lado; }
@@ -770,10 +785,16 @@ static void ad_solto_d(int cx, int cy, int a, int s, float descola)
 }
 
 // Um selinho da borda: a pilula na cor do adesivo com o numero do lado.
+// O texto da pilula: o numero do lado ("- -" no lado sem numero do Digital).
+static void ad_pilula_txt(char s[4], int lado)
+{
+    if (lado == LADO_TRACOS) snprintf(s, 4, "- -");
+    else snprintf(s, 4, "%d", lado);
+}
 static int ad_pilula_w(int lado)
 {
     char s[4];
-    snprintf(s, sizeof s, "%d", lado);
+    ad_pilula_txt(s, lado);
     return gfx_largura(s, GFX_MIUDO) + 5;
 }
 static bool ad_pilula_nova(int a, uint16_t *borda, uint16_t *fundo, uint16_t *tinta);   // adesivo_novo.inc
@@ -781,7 +802,7 @@ static void ad_pilula(int cx, int cy, int a, int lado, bool aceso)
 {
     const adesivo_t *d = &ADESIVO[a];
     char s[4];
-    snprintf(s, sizeof s, "%d", lado);
+    ad_pilula_txt(s, lado);
     int w = ad_pilula_w(lado), h = 9, x = cx - w / 2, y = cy - h / 2;
     uint16_t borda = d->luz, fundo = d->fundo == AD_SEM_FUNDO ? C_FELTRO_ESC : d->fundo, tinta = d->tinta;
     ad_pilula_nova(a, &borda, &fundo, &tinta);

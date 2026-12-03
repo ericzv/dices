@@ -766,7 +766,8 @@ static const char *TEXTO_CAT[D_N] = {
                           "número novo - menor que o de antes, ele cai e leva junto o anterior. O Universo não treme.",
     [D_DIGITAL]         = "Seis lados, mas não é sorteado: o visor só acende quando ele entra na sequência, com o "
                           "número do último dado válido +1, seja ele qual for (depois de um 20, acende 21). Por isso "
-                          "nunca cai. Primeiro da sequência, acende 1.",
+                          "nunca cai. Primeiro da sequência, acende 1. Para adesivo, tem um lado só, sem número (\"- -\"): "
+                          "fica sempre para cima, e o adesivo colado ali age em todo lance.",
     [D_RELOGIO]         = "Vinte lados, mas não é sorteado: tira o número da rodada - 1 na primeira, 2 na segunda, "
                           "7 na sétima, até 20. O mostrador enche um pouco a cada rodada.",
     [D_ADESIVADO]       = "Seis lados. Sai da loja, do prêmio ou da bolsa com 3 adesivos diferentes, sorteados, em 3 "

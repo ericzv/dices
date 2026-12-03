@@ -587,6 +587,7 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_PREVISIVEL: *lado = (int8_t)previsivel_valor(fixo); break;   // 3, 4, 5... ate 12
     case EF_RELOGIO:  *lado = relogio_valor(); break;              // o numero da rodada
     case EF_VAZIO:    *lado = 1; return ad_no_lado(p, 1) == AD_REMENDO ? 2 : 0;   // um lado so: o do 0
+    case EF_DIGITAL:  *lado = 1; return remenda_lance(p, x);   // um lado so (o "- -"); o lance fica escondido: o visor acende depois
     default: break;
     }
     return remenda_lance(p, *lado);

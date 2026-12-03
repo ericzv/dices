@@ -4414,7 +4414,7 @@ static void desenha_dado_base(float cx, float cy, float r, int tipo, int dono,
         return;
     }
     if (tipo == D_DIGITAL && valor != SO_CORPO) {   // o visor: "+1" na mao, os tracos no ar, o numero na sequencia
-        visor_digital(cx, cy, r, valor, vista == 0, vista == 1 ? -1 : dq, zerado);
+        visor_digital(cx, cy, r, valor, vista == 0, vista == 1 || valor == LADO_TRACOS ? -1 : dq, zerado);   // (o lado sem numero: os tracos)
         if (zerado && vista) risca(cx, cy, r);
         return;
     }

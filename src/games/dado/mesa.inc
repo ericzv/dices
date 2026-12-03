@@ -3266,7 +3266,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 }
             }
             char t[32];
-            snprintf(t, sizeof t, "pegou no lado %d", bi < J[e->de_j].n_col ? lado_mostra(J[e->de_j].col[bi].tipo, l) : l);
+            snprintf(t, sizeof t, "pegou no lado %s", lado_txt(bi < J[e->de_j].n_col ? J[e->de_j].col[bi].tipo : -1, l));
             pega_rotulo(tx, ty, q, t, VERDE[0]);
         }
         break;
@@ -3304,7 +3304,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 if ((i + (int)(t_fase * 12)) % 2) gfx_rect(tx + (int)(cosf(an) * rr), ty + (int)(sinf(an) * rr * 0.8f), 2, 2, LUZ);
             }
             char t[48];
-            snprintf(t, sizeof t, "copiou no lado %d", lado_mostra(J[q].col[bi].tipo, l));
+            snprintf(t, sizeof t, "copiou no lado %s", lado_txt(J[q].col[bi].tipo, l));
             pega_rotulo(tx, ty, q3, t, LUZ);
         }
         break;
@@ -3389,7 +3389,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 gfx_rect(x, y, 2, 2, LAMA[1]);
             }
             char t[32];
-            if (pegou && e->valor == 1) snprintf(t, sizeof t, "sujou o lado %d", bi < J[r].n_col ? lado_mostra(J[r].col[bi].tipo, l) : l);
+            if (pegou && e->valor == 1) snprintf(t, sizeof t, "sujou o lado %s", lado_txt(bi < J[r].n_col ? J[r].col[bi].tipo : -1, l));
             else if (pegou) snprintf(t, sizeof t, "sujou %d lados", e->valor);
             else snprintf(t, sizeof t, "não grudou");
             pega_rotulo(tx, ty, q < 0.9f ? q : 0, t, pegou ? LAMA[3] : C_TEXTO_M);

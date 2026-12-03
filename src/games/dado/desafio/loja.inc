@@ -1513,10 +1513,11 @@ static void lj_cola_lados(void)
             if (q < 1) pulo += (1 - q) * (1 - q) * 30;
         }
         ad_face = ja;
+        if (t == D_DIGITAL) mostra = LADO_TRACOS;    // o lado sem numero: o visor apagado
         desenha_dado((float)x, y - pulo, 17, t, cola_dono(), 0, mostra, 2, false);
         if (colando && t_lj_cola >= bate && ad_estilo == ADE_NOVO) cn_em_volta(x, (int)(y - pulo), 17, a, t_lj_cola - bate);
         // O numero do lado embaixo, quando o dado nao o mostra (o Vazio, o Remendo).
-        if (mostra != lado && t != D_VAZIO) {        // (o Vazio mostra o 0, que e o lado dele)
+        if (mostra != lado && t != D_VAZIO && t != D_DIGITAL) {   // (o Vazio mostra o 0, que e o lado dele; o Digital, o "- -")
             snprintf(s, sizeof s, "%d", lado);
             gfx_texto(x - gfx_largura(s, GFX_FINO) / 2, y + 15, s, C_TEXTO_M, GFX_FINO, false);
         }
@@ -1550,28 +1551,28 @@ static void lj_cola_lados(void)
             if (q > 0.6f) txt_c(GFX_W / 2, ty + 34, "o Adesivado virou um d8, com um adesivo em cada lado", C_MARFIM_S, false);
         }
     } else if (t_lj_cola > 0) {
-        snprintf(s, sizeof s, "%s no lado %d", ADESIVO[a].nome, lado_mostra(t, lj_cola_lado));
+        snprintf(s, sizeof s, "%s no lado %s", ADESIVO[a].nome, lado_txt(t, lj_cola_lado));
         txt_c(GFX_W / 2, ty, s, ADESIVO[a].luz, true);
     } else if (ja) {
-        snprintf(s, sizeof s, "O lado %d já tem o %s", lado_mostra(t, lado), ADESIVO[ja].nome);
+        snprintf(s, sizeof s, "O lado %s já tem o %s", lado_txt(t, lado), ADESIVO[ja].nome);
         txt_c(GFX_W / 2, ty, s, C_VINHO_CLR, true);
         snprintf(s, sizeof s, "%s %s", ADESIVO[ja].l1, ADESIVO[ja].l2);
         txt_c(GFX_W / 2, ty + TXT_H - 1, s, C_MARFIM_S, false);
     } else if (cola_pac >= 0) {
-        snprintf(s, sizeof s, "Lado %d  ·  do pacote", lado_mostra(t, lado));
+        snprintf(s, sizeof s, "Lado %s  ·  do pacote", lado_txt(t, lado));
         txt_c(GFX_W / 2, ty, s, C_OURO, true);
     } else if (cola_premio) {
-        snprintf(s, sizeof s, "Lado %d  ·  prêmio: fica até o fim da partida", lado_mostra(t, lado));
+        snprintf(s, sizeof s, "Lado %s  ·  prêmio: fica até o fim da partida", lado_txt(t, lado));
         txt_c(GFX_W / 2, ty, s, C_OURO, true);
     } else {
-        snprintf(s, sizeof s, "Lado %d  ·  custa %d %s", lado_mostra(t, lado), preco_adesivo(a), preco_adesivo(a) == 1 ? "moeda" : "moedas");
+        snprintf(s, sizeof s, "Lado %s  ·  custa %d %s", lado_txt(t, lado), preco_adesivo(a), preco_adesivo(a) == 1 ? "moeda" : "moedas");
         txt_c(GFX_W / 2, ty, s, C_OURO, true);
     }
     if (t_lj_aviso > 0) txt_c(GFX_W / 2, ty + 2 * TXT_H, lj_aviso, C_VINHO_CLR, true);
     else if (t == D_QUEBRADO && !lj_vira && !t_lj_cola) {   // por que so um lado
         snprintf(s, sizeof s, "o Quebrado não rola: mostra sempre o %d, e só esse lado vale", (int8_t)pc->fixo);
         txt_c(GFX_W / 2, ty + 2 * TXT_H, s, C_MARFIM_S, false);
-    } else if (lado == 1 && cola_prensa(t) && !lj_vira && !t_lj_cola)   // por que o lado 1 mostra outro numero
+    } else if (lado == 1 && cola_prensa(t) && t != D_DIGITAL && !lj_vira && !t_lj_cola)   // por que o lado 1 mostra outro numero
         txt_c(GFX_W / 2, ty + 2 * TXT_H, "com a Prensa, o lado 1 vale 3", C_MARFIM_S, false);
     botao_clique(MESA_X1 - 10, MESA_Y0 + 8, "voltar", KEY_BKSP);
     cola_rodape("setas escolhem  ·  ENTER cola  ·  BACKSPACE volta ao dado");

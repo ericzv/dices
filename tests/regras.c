@@ -11639,12 +11639,34 @@ int main(void)
         limpa();
         joga_ad(0, 0, 4); joga_ad(0, 1, 1); joga_ad(0, 2, 4);
         CONFERE(F[0].valor[1] == 4 && F[0].lado[1] == 4 && F[0].est[2] == V_VALIDO && refaz_igual(0), "Gemeo para o lado do Corretivo (%d)", F[0].est[2]);
+        // O Digital tem um lado so (o "- -"), sempre para cima: o adesivo
+        // dele age em todo lance, acenda o que acender.
         J[0].col[1] = (peca_t){ .tipo = D_DIGITAL };
-        ad_cola(&J[0].col[1], 5, AD_CORRETIVO);
-        limpa();
-        joga_ad(0, 0, 4); joga_ad(0, 1, 1); joga_ad(0, 2, 4);
-        CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 5 && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO && refaz_igual(0),
-                "Digital para o lado do Corretivo: o 4 de depois vale (%d %d)", F[0].est[1], F[0].est[2]);
+        ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
+        for (int x = 1; x <= 6; x++) {
+            limpa();
+            joga_ad(0, 0, 4); joga_ad(0, 1, x); joga_ad(0, 2, 4);
+            CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 1 && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO && refaz_igual(0),
+                    "Digital com o Corretivo no lado unico (lance escondido %d): o 4 de depois vale (%d %d, lado %d)",
+                    x, F[0].est[1], F[0].est[2], F[0].lado[1]);
+        }
+        CONFERE(ad_lado_min(D_DIGITAL) == 1 && ad_lado_max(D_DIGITAL) == 1 && ad_n_lados(D_DIGITAL) == 1
+                && !ad_cabe(&J[0].col[1]) && ad_oposto(D_DIGITAL, 1) == 1, "Digital: um lado so para adesivo");
+        CONFERE(!strcmp(lado_txt(D_DIGITAL, 1), "- -") && !strcmp(lado_txt(D_VAZIO, 1), "0") && !strcmp(lado_txt(D_D6, 4), "4")
+                && !strcmp(lado_txt(-1, 7), "7") && lado_mostra(D_DIGITAL, 1) == LADO_TRACOS,
+                "o lado do Digital se le \"- -\" (%s)", lado_txt(D_DIGITAL, 1));
+        {   // a run salva de antes: fica o adesivo do lado mais baixo, no lado unico; os outros somem
+            peca_t pd = { .tipo = D_DIGITAL }, p6 = { .tipo = D_D6 };
+            ad_cola(&pd, 3, AD_ETIQUETA); ad_cola(&pd, 5, AD_CONFETE);
+            ad_cola(&p6, 3, AD_ETIQUETA); ad_cola(&p6, 5, AD_CONFETE);
+            aposenta_peca(&pd); aposenta_peca(&p6);
+            CONFERE(ad_no_lado(&pd, 1) == AD_ETIQUETA && ad_quantos(&pd) == 1
+                    && ad_no_lado(&p6, 3) == AD_ETIQUETA && ad_no_lado(&p6, 5) == AD_CONFETE && ad_quantos(&p6) == 2,
+                    "Digital de antes: fica o Etiqueta no lado unico (%d, %d adesivos)", ad_no_lado(&pd, 1), ad_quantos(&pd));
+            peca_t pv = { .tipo = D_DIGITAL };
+            aposenta_peca(&pv);
+            CONFERE(ad_quantos(&pv) == 0, "Digital de antes sem adesivo: continua sem");
+        }
         J[0].col[1] = (peca_t){ .tipo = D_D6 };
 
         // A Rede vale sempre no ultimo dado da sequencia: o 3o de tres, o 5o

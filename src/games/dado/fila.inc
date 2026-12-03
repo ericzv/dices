@@ -225,7 +225,7 @@ static int lado_do_lance(int t, int x, int menor)
     int ef = TIPO[t].efeito;
     if (ef == EF_SORTE_REVES) x += menor;
     else if (ef == EF_EXPLODE && x > TIPO[t].lados) x = TIPO[t].lados;
-    else if (ef == EF_VAZIO) return 1;               // o lado unico, o do 0
+    else if (ef == EF_VAZIO || ef == EF_DIGITAL) return 1;   // o lado unico (o do 0; o sem numero do Digital)
     return x >= ad_lado_min(t) && x <= ad_lado_max(t) ? x : 0;
 }
 // O numero mudou depois do lance (Gemeo, Eco, Espelho, Calibre): o
@@ -233,7 +233,7 @@ static int lado_do_lance(int t, int x, int menor)
 static void lado_vira(int j, int k, int v)
 {
     int t = F[j].tipo[k];
-    if (t == D_VAZIO) { F[j].lado[k] = 1; return; }  // o Vazio nao vira: e sempre o lado do 0
+    if (t == D_VAZIO || t == D_DIGITAL) { F[j].lado[k] = 1; return; }  // nao viram: o lado unico (o do 0; o "- -" do Digital)
     F[j].lado[k] = (uint8_t)(v >= ad_lado_min(t) && v <= ad_lado_max(t) ? v : 0);
 }
 
@@ -552,7 +552,8 @@ static void aplica_regra(int j, int k)
             if (f->cru[k] == 1) f->cru[k] = 3;
             if (f->lado[k] != 1) poe_tag(f, k, "=3");
             am_disparou |= AM_BIT(A_PRENSA);
-        } else if (f->lado[k] == 1 && !f->copiou[k] && (ef == EF_SORTE_REVES || v == remenda_de(j, t, peca_fila(j, k), 1)))
+        } else if (f->lado[k] == 1 && !f->copiou[k] && ef != EF_DIGITAL   // (o lado unico do Digital nao e o 1)
+                   && (ef == EF_SORTE_REVES || v == remenda_de(j, t, peca_fila(j, k), 1)))
             am_disparou |= AM_BIT(A_PRENSA);     // caiu no lado 1: ela fez o 3 (no Sorte/Reves, o da Sorte)
         // (a previa passa por aqui tambem; calcula_desfecho repoe am_disparou)
     }

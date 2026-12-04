@@ -177,7 +177,7 @@ static void fim_bonus(desfecho_t *d, int j, bool gera)
         int8_t por[N_FILA] = { 0 };
         int n = 0;
         for (int i = 0; i < k; i++)
-            if (est[i] == V_VALIDO) bonus_em(d, j, i, ++n, &mask, por);
+            if (rende(j, est, i)) bonus_em(d, j, i, ++n, &mask, por);   // (o Digital com pane: passa por ele)
         evento_t *e = !mask ? NULL : n == 1 ? evento(gera, EV_BONUS, j, k, 0, 0, 0, "Trenó puxa o dado de antes: +1")
                                            : evento(gera, EV_BONUS, j, k, 0, 0, 0, "Trenó puxa %d dados: +1 a +%d", n, n);
         if (e) { e->mascara = mask; memcpy(e->por_dado, por, sizeof por); }
@@ -191,7 +191,7 @@ static void fim_bonus(desfecho_t *d, int j, bool gera)
         for (int k = 0; k < f->lancados && k < N_FILA; k++) {
             if (est[k] != V_VALIDO) continue;
             int n = 0;
-            for (int i = 0; i < f->lancados && i < N_FILA; i++) n += i != k && est[i] == V_VALIDO && tipo_de(j, i) == tipo_de(j, k);
+            for (int i = 0; i < f->lancados && i < N_FILA; i++) n += i != k && rende(j, est, i) && tipo_de(j, i) == tipo_de(j, k);
             if (n) bonus_em(d, j, k, n, &mask, por);
         }
         evento_t *e = mask ? evento(gera, EV_BONUS, j, 0xFF, 0, 0, 0, "Linha de montagem: +1 por dado igual") : NULL;
@@ -351,7 +351,7 @@ static void fim_mult(desfecho_t *d, int j, bool gera, int n_far, int valendo)
     int8_t mult0[N_FILA];                        // os de antes (da primeira passada da Saideira)
     memcpy(mult0, d->mult[j], N_FILA);
     for (int k = 0; k < f->lancados && k < N_FILA; k++) {
-        if (est[k] != V_VALIDO || universo(j, k)) continue;   // nada multiplica o Universo
+        if (est[k] != V_VALIDO || universo(j, k) || digital_bugado(j, k)) continue;   // nada multiplica o Universo (nem o Digital com pane)
         int m = 0;
         uint8_t bit = (uint8_t)(1 << k);
         // Dobro: vale so para o dado logo depois dele, e so se os dois
@@ -556,7 +556,7 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
         } else if (ef == EF_PRISMA) {                // +1 por tamanho de dado diferente valendo: d2, d4, d6...
             int lados[N_FILA], nt = 0;
             for (int i = 0; i < f->lancados && i < N_FILA; i++) {
-                if (est[i] != V_VALIDO) continue;
+                if (!rende(j, est, i)) continue;
                 int l = TIPO[tipo_de(j, i)].lados, ja = 0;
                 for (int q = 0; q < nt; q++) ja |= lados[q] == l;
                 if (!ja) lados[nt++] = l;
@@ -591,10 +591,10 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
             }
         } else if (ef == EF_HEXA) {                  // +1 por dado de seis lados seu valendo
             int n = 0;
-            for (int i = 0; i < f->lancados && i < N_FILA; i++) n += est[i] == V_VALIDO && TIPO[tipo_de(j, i)].lados == 6;
+            for (int i = 0; i < f->lancados && i < N_FILA; i++) n += rende(j, est, i) && TIPO[tipo_de(j, i)].lados == 6;
             evento_t *e = extra(d, gera, j, k, n, "Hexa: %d dado%s de seis lados, +%d", n, n > 1 ? "s" : "", n);
             for (int i = 0; e && i < f->lancados && i < N_FILA; i++)
-                if (est[i] == V_VALIDO && TIPO[tipo_de(j, i)].lados == 6) { e->mascara |= (uint8_t)(1 << i); e->por_dado[i] = 1; }
+                if (rende(j, est, i) && TIPO[tipo_de(j, i)].lados == 6) { e->mascara |= (uint8_t)(1 << i); e->por_dado[i] = 1; }
         } else if (ef == EF_AMPULHETA && ampulheta() > 0) {
             int n = ampulheta();
             extra(d, gera, j, k, n, "Ampulheta: %d rodadas jogadas, +%d", rodada - 1, n);
@@ -607,7 +607,7 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
             int n = 0;
             uint8_t m = 0;
             for (int i = 0; i < f->lancados && i < N_FILA; i++)
-                if (i != k && est[i] == V_VALIDO && ad_fila(j, i)) { m |= (uint8_t)(1 << i); n++; }
+                if (i != k && rende(j, est, i) && ad_fila(j, i)) { m |= (uint8_t)(1 << i); n++; }
             if (n) {
                 evento_t *e = extra(d, gera, j, k, LEQUE_PTS * n, "Leque: %d dado%s no adesivo, +%d",
                                     n, n > 1 ? "s" : "", LEQUE_PTS * n);

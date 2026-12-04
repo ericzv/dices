@@ -526,7 +526,7 @@ static void aplica_regra(int j, int k)
     // ou passando de 6, fica com o que rolou.
     if (ef == EF_ECO) {
         int p0 = -1;
-        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) p0 = i;   // (o Digital com pane, nao)
+        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) p0 = i;   // (pula o Digital com pane)
         if (p0 >= 0 && f->valor[p0] <= TIPO[t].lados) {
             v = f->valor[k] = f->valor[p0];
             lado_vira(j, k, v);
@@ -695,12 +695,12 @@ static void aplica_regra(int j, int k)
             poe_tag(f, k, "+6");
         }
         // Dobro: so o dado logo depois dele na sequencia (com o Dobro valendo).
-        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_DOBRO && f->valor[l] <= 3) {
+        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_DOBRO && f->valor[l] <= 3 && !digital_bugado(j, k)) {
             f->dobra[k] = 1;
             poe_tag(f, k, "x2");
         }
         // Ferreiro com 4 valendo logo antes: +4 no fim, se os dois ficarem.
-        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_FERREIRO && f->valor[l] >= FERREIRO_ARMA)
+        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_FERREIRO && f->valor[l] >= FERREIRO_ARMA && !digital_bugado(j, k))
             poe_tag_fim(f, k, "+%d", FERREIRO_FORJA);
         if ((ef == EF_COBRADOR && fichas_ini[outro(j)] > fichas_ini[j])     // atras: a Pobreza rende
             || (ef == EF_FICHAS && fichas_ini[j] > fichas_ini[outro(j)])) {   // na frente: a Riqueza rende

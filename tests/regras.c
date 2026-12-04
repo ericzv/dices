@@ -11723,6 +11723,11 @@ int main(void)
             CONFERE(d.est[0][1] == V_VALIDO && d.total[0] == 0, "Digital com BUG e o Martir caido: nada para ele (total %d)", d.total[0]);
             limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_CAPITAO, 5); d = fim();
             CONFERE(d.total[0] == 4 + 5 + 2, "Digital com BUG e o Capitao: conta 2 dados, nao 3 (total %d)", d.total[0]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_D6, 5); joga(0, D_TRENO, 6); d = fim();
+            CONFERE(d.bonus[0][0] == 1 && d.bonus[0][1] == 0 && d.bonus[0][2] == 2,
+                    "Treno passa pelo Digital com BUG: +1 e +2 (%d %d %d)", d.bonus[0][0], d.bonus[0][1], d.bonus[0][2]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_HEXA, 5); d = fim();
+            CONFERE(d.total[0] == 4 + 5 + 2, "Hexa nao conta o Digital com BUG (total %d)", d.total[0]);
             // O Eco pula o Digital com pane: sem outro antes, fica com o que rolou.
             limpa(); joga_ad(0, 1, 2); joga(0, D_ECO, 5);
             CONFERE(F[0].valor[1] == 5, "Eco depois do Digital com BUG: fica com o 5 (%d)", F[0].valor[1]);

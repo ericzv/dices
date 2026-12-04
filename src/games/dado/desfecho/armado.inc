@@ -97,7 +97,7 @@ static int poder_armado(int j, int k)
     if (ef == EF_CARROSSEL) return f->gira[k];                 // girando: para no fim
     if (ef == EF_MARTIR) {                                      // caido, com algum seu valendo
         if (f->est[k] != V_ANULADO) return 0;
-        for (int i = 0; i < f->lancados && i < N_FILA; i++) if (f->est[i] == V_VALIDO) return 1;
+        for (int i = 0; i < f->lancados && i < N_FILA; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) return 1;
         return 0;
     }
     if (f->est[k] != V_VALIDO) return 0;
@@ -162,7 +162,7 @@ static int poder_armado(int j, int k)
             if (i != k && f->est[i] == V_VALIDO && TIPO[tipo_de(j, i)].efeito != EF_GARIMPEIRO) return 1;
         return 0;
     case EF_CHECKPOINT:                                      // um dado seu valendo depois dele
-        for (int i = k + 1; i < f->lancados && i < N_FILA; i++) if (f->est[i] == V_VALIDO) return 1;
+        for (int i = k + 1; i < f->lancados && i < N_FILA; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) return 1;
         return 0;
     case EF_SOLITARIO:
         return !(k > 0 && f->est[k - 1] == V_VALIDO) && !(k + 1 < f->lancados && f->est[k + 1] == V_VALIDO);
@@ -188,13 +188,14 @@ static int poder_armado(int j, int k)
     case EF_MEIA:         return f->fixo[k] > 0;
     case EF_ESTRELA:                                         // por ultimo, com um seu valendo abaixo
         if (k != f->lancados - 1) return 0;
-        for (int i = 0; i < k; i++) if (f->est[i] == V_VALIDO) return 1;
+        for (int i = 0; i < k; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) return 1;
         return 0;
     case EF_RENA:                                            // um vizinho valendo
-        return (k > 0 && f->est[k - 1] == V_VALIDO) || (k + 1 < f->lancados && f->est[k + 1] == V_VALIDO);
+        return (k > 0 && f->est[k - 1] == V_VALIDO && !digital_bugado(j, k - 1))
+            || (k + 1 < f->lancados && f->est[k + 1] == V_VALIDO && !digital_bugado(j, k + 1));
     case EF_ONDA:         return onda_da_bolsa(j, k) && onda_depois(f->fixo[k], v) >= ONDA_VIRA;
-    case EF_TRENO:                                           // um dado seu valendo antes dele
-        for (int i = 0; i < k; i++) if (f->est[i] == V_VALIDO) return 1;
+    case EF_TRENO:                                           // um dado seu valendo antes dele (o Digital com pane, nao)
+        for (int i = 0; i < k; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) return 1;
         return 0;
     case EF_JINGLE:                                          // um outro sino valendo
         for (int i = 0; i < f->lancados && i < N_FILA; i++)

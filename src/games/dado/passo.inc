@@ -212,7 +212,7 @@ void dado_passo(float dt)
             reg_lance(j, k);                      // o registro das partidas (registro.inc)
             cq_pousou();                          // os "tire" da sua sequencia: a conquista na hora
             // A Ventania tem o som dela quando rola o primeiro dado.
-            if (sequencia_nao_ve(j, k)) som_toca(som_adesivo(AD_TRANSPARENTE));   // o Transparente: a sequencia nao o ve
+            if (sequencia_nao_ve(j, k) && !digital_bugado(j, k)) som_toca(som_adesivo(AD_TRANSPARENTE));   // o Transparente: a sequencia nao o ve
             // O Revolver com a sexta bala dispara ao pousar, valendo ou nao.
             if (F[j].tipo[k] == D_REVOLVER && revolver_dispara(F[j].fixo[k])) dispara_revolver(j, k);
             cosmo_pousa(j, k);                    // o Universo pousando: o Big Bang

@@ -178,7 +178,7 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
         int n = 0;
         uint8_t m = 0;
         for (int i = 0; i < F[j].lancados && i < N_FILA; i++)
-            if (d->est[j][i] == V_VALIDO) { n++; m |= (uint8_t)(1 << i); }
+            if (d->est[j][i] == V_VALIDO && !digital_bugado(j, i)) { n++; m |= (uint8_t)(1 << i); }   // (o Digital com pane, nao)
         if (!n) return false;
         d->semente[j] += ESTRELINHA_CADA * n;
         e = evento(gera, EV_ADESIVO, j, k, j, k, ESTRELINHA_CADA * n, "%sEstrelinha: %d válido%s, +%d", pre, n, n > 1 ? "s" : "",
@@ -191,7 +191,7 @@ static bool ad_age(desfecho_t *d, int j, int k, int ko, int a, bool gera, bool c
         for (int lado = 0; lado < 2; lado++) {
             int p = lado ? k - 1 : k + 1;
             if (p < 0 || p >= F[j].lancados || p >= N_FILA || F[j].valor[p] != F[j].valor[k]) continue;
-            bool vale2 = d->est[j][p] == V_VALIDO;
+            bool vale2 = d->est[j][p] == V_VALIDO && !digital_bugado(j, p);
             if (!vale2 && (!vale || ele)) continue;
             uint8_t m = 0;
             if (vale && !ele) { mult_soma(&d->mult[j][k], 2); m |= bit; ele = true; }

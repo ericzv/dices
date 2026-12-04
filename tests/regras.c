@@ -4218,6 +4218,22 @@ int main(void)
                 int t = desembrulha(0, 0, sempre_um);
                 CONFERE(t == D_D8 && J[0].col[e0].tipo == D_D8 && embrulho < 0 && F[0].presente[0] == 3,
                         "o embrulho volta a ser o dado ao ser lancado");
+                // Embrulhado, os lados que pegam adesivo (Barro, Infectado,
+                // Xerox, Massinha) sao os do dado de dentro: o d4, ate o 4; o
+                // Digital, so o lado unico.
+                for (int c = 0; c < 2; c++) {
+                    int td = c ? D_DIGITAL : D_D4;
+                    J[0].col[0] = nova_peca(td); J[0].col[1] = nova_peca(td);
+                    embrulha_um();
+                    uint8_t ls[AD_LADOS];
+                    limpa();
+                    int nl = embrulho >= 0 ? pega_lados(0, embrulho, ls) : -1, maior = 0;
+                    for (int i = 0; i < nl; i++) if (ls[i] > maior) maior = ls[i];
+                    CONFERE(embrulho >= 0 && nl == ad_n_lados(td) && maior == ad_lado_max(td),
+                            "embrulhado, o %s pega adesivo so nos lados dele (%d lados, ate o %d)", TIPO[td].nome, nl, maior);
+                    desfaz_embrulho();
+                }
+                J[0].col[0] = nova_peca(D_D8); J[0].col[1] = nova_peca(D_D8);
                 embrulha_um();
                 e0 = embrulho;
                 desfaz_embrulho();
@@ -11639,12 +11655,108 @@ int main(void)
         limpa();
         joga_ad(0, 0, 4); joga_ad(0, 1, 1); joga_ad(0, 2, 4);
         CONFERE(F[0].valor[1] == 4 && F[0].lado[1] == 4 && F[0].est[2] == V_VALIDO && refaz_igual(0), "Gemeo para o lado do Corretivo (%d)", F[0].est[2]);
+        // O Digital tem um lado so (o "- -"), sempre para cima: o adesivo
+        // dele age em todo lance, acenda o que acender.
         J[0].col[1] = (peca_t){ .tipo = D_DIGITAL };
-        ad_cola(&J[0].col[1], 5, AD_CORRETIVO);
+        ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
+        for (int x = 1; x <= 6; x++) {
+            limpa();
+            joga_ad(0, 0, 4); joga_ad(0, 1, x); joga_ad(0, 2, 4);
+            CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 1 && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO && refaz_igual(0),
+                    "Digital com o Corretivo no lado unico (lance escondido %d): o 4 de depois vale (%d %d, lado %d)",
+                    x, F[0].est[1], F[0].est[2], F[0].lado[1]);
+        }
+        CONFERE(ad_lado_min(D_DIGITAL) == 1 && ad_lado_max(D_DIGITAL) == 1 && ad_n_lados(D_DIGITAL) == 1
+                && !ad_cabe(&J[0].col[1]) && ad_oposto(D_DIGITAL, 1) == 1, "Digital: um lado so para adesivo");
+        CONFERE(!strcmp(lado_txt(D_DIGITAL, 1), "- -") && !strcmp(lado_txt(D_VAZIO, 1), "0") && !strcmp(lado_txt(D_D6, 4), "4")
+                && !strcmp(lado_txt(-1, 7), "7") && lado_mostra(D_DIGITAL, 1) == LADO_TRACOS,
+                "o lado do Digital se le \"- -\" (%s)", lado_txt(D_DIGITAL, 1));
+        // O Remendo no lado unico: acende +2 (depois do 4, o 7; primeiro, o 3);
+        // o lance escondido nao muda (o 1 segue 1).
+        ad_cola(&J[0].col[1], 1, AD_NADA); ad_cola(&J[0].col[1], 1, AD_REMENDO);
         limpa();
-        joga_ad(0, 0, 4); joga_ad(0, 1, 1); joga_ad(0, 2, 4);
-        CONFERE(F[0].valor[1] == 5 && F[0].lado[1] == 5 && F[0].est[1] == V_VALIDO && F[0].est[2] == V_VALIDO && refaz_igual(0),
-                "Digital para o lado do Corretivo: o 4 de depois vale (%d %d)", F[0].est[1], F[0].est[2]);
+        joga_ad(0, 0, 4); joga_ad(0, 1, 1);
+        CONFERE(F[0].valor[1] == 7 && F[0].cru[1] == 1 && F[0].est[1] == V_VALIDO,
+                "Digital com Remendo depois do 4: acende 7 (%d, escondido %d)", F[0].valor[1], F[0].cru[1]);
+        limpa();
+        joga_ad(0, 1, 5);
+        CONFERE(F[0].valor[0] == 3, "Digital com Remendo abrindo a sequencia: acende 3 (%d)", F[0].valor[0]);
+        {   // e no lance de verdade: o escondido e o sorteado (so a Prensa o muda)
+            int menor, lado, antes;
+            lance_prensa = false;
+            int x = sorteia_peca(D_DIGITAL, 0, &J[0].col[1], sempre_um, &menor, &lado, &antes);
+            CONFERE(x == 1 && lado == 1, "Digital com Remendo: o lance escondido 1 segue 1 (%d, lado %d)", x, lado);
+        }
+        // A pane: Reflexivo, Chumbo, Avesso ou Papel Bomba no lado unico. O
+        // visor mostra BUG, vale 0, nao cai e a sequencia nao o ve: o 3 de
+        // depois compara com o 4 de antes dele (como sem o Digital).
+        {
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 2, 3);
+            uint8_t e0 = F[0].est[0], e1 = F[0].est[1];
+            static const uint8_t BUGA[4] = { AD_REFLEXIVO, AD_CHUMBO, AD_AVESSO, AD_BOMBA };
+            for (int b = 0; b < 4; b++) {
+                ad_cola(&J[0].col[1], 1, BUGA[b]);
+                limpa();
+                joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga_ad(0, 2, 3);
+                d = fim();
+                CONFERE(digital_bugado(0, 1) && F[0].valor[1] == 0 && F[0].cru[1] == 0 && d.est[0][1] == V_VALIDO
+                        && F[0].est[0] == e0 && F[0].est[2] == e1 && refaz_igual(0),
+                        "Digital com %s: BUG, vale 0 e a sequencia nao o ve (%d %d %d; sem ele %d %d)", ADESIVO[BUGA[b]].nome,
+                        F[0].est[0], F[0].est[1], F[0].est[2], e0, e1);
+                limpa();
+                joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga_ad(0, 2, 5);
+                CONFERE(F[0].est[0] == V_VALIDO && F[0].est[2] == V_VALIDO, "Digital com %s: o 5 depois do 4 vale", ADESIVO[BUGA[b]].nome);
+                lance_t l = lanca_peca(D_DIGITAL, 0, &J[0].col[1], sempre_um);
+                CONFERE(!l.reflete && !l.bomba && l.lado == 1, "Digital com %s: nao rola de novo", ADESIVO[BUGA[b]].nome);
+            }
+            CONFERE(!digital_com_bug(&(peca_t){ .tipo = D_D6, .ad = { AD_AVESSO } }) && ad_buga_digital(AD_BOMBA)
+                    && !ad_buga_digital(AD_REMENDO), "so o Digital da pane, e so com os quatro");
+            // Com pane, nao ganha bonus nenhum: o Dado Pesado (+1 nos d6) passa
+            // por ele, e o Martir caido da +2 so nos que valem de verdade.
+            int modo0 = modo; amul_t am0 = amul[0];
+            modo = M_DESAFIO; amul[0] = AM_BIT(A_PESADO);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); d = fim();
+            CONFERE(d.total[0] == 5 && F[0].bonus[1] == 0, "Digital com BUG e o Dado Pesado: so o d6 ganha (total %d, bonus %d)",
+                    d.total[0], F[0].bonus[1]);
+            amul[0] = am0; modo = modo0;
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_MARTIR, 1); d = fim();
+            CONFERE(d.est[0][1] == V_VALIDO && d.total[0] == 0, "Digital com BUG e o Martir caido: nada para ele (total %d)", d.total[0]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_CAPITAO, 5); d = fim();
+            CONFERE(d.total[0] == 4 + 5 + 2, "Digital com BUG e o Capitao: conta 2 dados, nao 3 (total %d)", d.total[0]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_D6, 5); joga(0, D_TRENO, 6); d = fim();
+            CONFERE(d.bonus[0][0] == 1 && d.bonus[0][1] == 0 && d.bonus[0][2] == 2,
+                    "Treno passa pelo Digital com BUG: +1 e +2 (%d %d %d)", d.bonus[0][0], d.bonus[0][1], d.bonus[0][2]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_HEXA, 5); d = fim();
+            CONFERE(d.total[0] == 4 + 5 + 2, "Hexa nao conta o Digital com BUG (total %d)", d.total[0]);
+            // O Eco pula o Digital com pane: sem outro antes, fica com o que rolou.
+            limpa(); joga_ad(0, 1, 2); joga(0, D_ECO, 5);
+            CONFERE(F[0].valor[1] == 5, "Eco depois do Digital com BUG: fica com o 5 (%d)", F[0].valor[1]);
+            limpa(); joga_ad(0, 0, 3); joga_ad(0, 1, 2); joga(0, D_ECO, 5);
+            CONFERE(F[0].valor[2] == 3, "Eco depois do 3 e do Digital com BUG: copia o 3 (%d)", F[0].valor[2]);
+            // A Ficha Coringa do oponente pula o Digital com pane: vira o 5 de antes dele.
+            peca_t c10 = J[1].col[0], c11 = J[1].col[1];
+            J[1].col[0] = (peca_t){ .tipo = D_D6 }; J[1].col[1] = (peca_t){ .tipo = D_FICHA_CORINGA };
+            limpa();
+            joga_ad(0, 0, 5); joga_ad(0, 1, 2);
+            joga_ad(1, 0, 4); joga_espera(1, 1, 3);
+            d = fim();
+            CONFERE(F[1].valor[1] == 5 && d.est[1][0] == V_VALIDO && d.est[1][1] == V_VALIDO,
+                    "Ficha Coringa pula o Digital com BUG: vira o 5 (%d; est %d %d)", F[1].valor[1], d.est[1][0], d.est[1][1]);
+            J[1].col[0] = c10; J[1].col[1] = c11;
+        }
+        ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
+        {   // a run salva de antes: fica o adesivo do lado mais baixo, no lado unico; os outros somem
+            peca_t pd = { .tipo = D_DIGITAL }, p6 = { .tipo = D_D6 };
+            ad_cola(&pd, 3, AD_ETIQUETA); ad_cola(&pd, 5, AD_CONFETE);
+            ad_cola(&p6, 3, AD_ETIQUETA); ad_cola(&p6, 5, AD_CONFETE);
+            aposenta_peca(&pd); aposenta_peca(&p6);
+            CONFERE(ad_no_lado(&pd, 1) == AD_ETIQUETA && ad_quantos(&pd) == 1
+                    && ad_no_lado(&p6, 3) == AD_ETIQUETA && ad_no_lado(&p6, 5) == AD_CONFETE && ad_quantos(&p6) == 2,
+                    "Digital de antes: fica o Etiqueta no lado unico (%d, %d adesivos)", ad_no_lado(&pd, 1), ad_quantos(&pd));
+            peca_t pv = { .tipo = D_DIGITAL };
+            aposenta_peca(&pv);
+            CONFERE(ad_quantos(&pv) == 0, "Digital de antes sem adesivo: continua sem");
+        }
         J[0].col[1] = (peca_t){ .tipo = D_D6 };
 
         // A Rede vale sempre no ultimo dado da sequencia: o 3o de tres, o 5o

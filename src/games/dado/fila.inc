@@ -44,7 +44,8 @@ static void tira_tag(fila_t *f, int k) { f->tag[k][0] = f->tag_num[k][0] = f->ta
 // O ultimo que vale e que a regra da fila enxerga: a Ponte e o dado no lado
 // do Corretivo ou do Transparente ficam de fora (o dado depois compara com o
 // de antes deles).
-static bool sequencia_nao_ve(int j, int k) { return ad_fila(j, k) == AD_TRANSPARENTE; }   // como a Ponte: nem cai, nem derruba
+static bool digital_bugado(int j, int k);
+static bool sequencia_nao_ve(int j, int k) { return ad_fila(j, k) == AD_TRANSPARENTE || digital_bugado(j, k); }   // como a Ponte: nem cai, nem derruba
 // O Oculto ainda escondido, a Ficha Coringa com o curinga para cima e o
 // Carrossel girando cortam a sequencia: o dado depois deles nao compara com
 // ninguem (como depois do Vazio) ate o fim, quando eles param e a sequencia
@@ -131,6 +132,8 @@ static const peca_t *peca_fila(int j, int k)
 // A Onda no lugar k veio da bolsa (a copia do Coringa nao vira Tsunami).
 static bool onda_da_bolsa(int j, int k) { const peca_t *p = peca_fila(j, k); return p && p->tipo == D_ONDA; }
 static int ad_fila(int j, int k) { return ad_no_lado(peca_fila(j, k), F[j].lado[k]); }
+// O Digital do lugar k de j com pane ("BUG": ad_buga_digital). A copia do Camaleao nao: os lados sao dele.
+static bool digital_bugado(int j, int k) { return F[j].tipo[k] == D_DIGITAL && digital_com_bug(peca_fila(j, k)); }
 // A Dupla Face no lado de cima do dado k de j: o adesivo do lado oposto (o de
 // baixo, virado para a mesa) tambem age. Devolve qual (0: nenhum - ou um que
 // ela nao faz agir: os do pouso e da regra da fila, o Patinho Feio, que ja age
@@ -225,7 +228,7 @@ static int lado_do_lance(int t, int x, int menor)
     int ef = TIPO[t].efeito;
     if (ef == EF_SORTE_REVES) x += menor;
     else if (ef == EF_EXPLODE && x > TIPO[t].lados) x = TIPO[t].lados;
-    else if (ef == EF_VAZIO) return 1;               // o lado unico, o do 0
+    else if (ef == EF_VAZIO || ef == EF_DIGITAL) return 1;   // o lado unico (o do 0; o sem numero do Digital)
     return x >= ad_lado_min(t) && x <= ad_lado_max(t) ? x : 0;
 }
 // O numero mudou depois do lance (Gemeo, Eco, Espelho, Calibre): o
@@ -233,7 +236,7 @@ static int lado_do_lance(int t, int x, int menor)
 static void lado_vira(int j, int k, int v)
 {
     int t = F[j].tipo[k];
-    if (t == D_VAZIO) { F[j].lado[k] = 1; return; }  // o Vazio nao vira: e sempre o lado do 0
+    if (t == D_VAZIO || t == D_DIGITAL) { F[j].lado[k] = 1; return; }  // nao viram: o lado unico (o do 0; o "- -" do Digital)
     F[j].lado[k] = (uint8_t)(v >= ad_lado_min(t) && v <= ad_lado_max(t) ? v : 0);
 }
 
@@ -295,7 +298,8 @@ static int alvo_curinga(int j)
 {
     const fila_t *r = &F[outro(j)];
     for (int i = r->lancados - 1; i >= 0; i--)
-        if (r->est[i] == V_VALIDO && !r->escondido[i] && !r->curinga[i] && !r->gira[i] && r->tipo[i] != D_UNIVERSO) return i;
+        if (r->est[i] == V_VALIDO && !r->escondido[i] && !r->curinga[i] && !r->gira[i] && r->tipo[i] != D_UNIVERSO
+            && !digital_bugado(outro(j), i)) return i;   // (o Digital com pane, BUG: pula, como se nao estivesse la)
     return -1;
 }
 // Alguma Ficha Coringa de j ainda com o curinga para cima?
@@ -330,11 +334,15 @@ static bool calibre_antes(int j, int k)
     return k > 0 && tipo_de(j, k - 1) == D_CALIBRE && F[j].est[k - 1] == V_VALIDO;
 }
 // O numero que o Digital acende depois do dado l (-1: nenhum antes): o dele
-// +1, seja qual for (o Calibre antes soma mais 1).
+// +1, seja qual for (o Calibre antes soma mais 1; o Remendo no lado unico, 2).
+static bool digital_remendado(int j, int k)
+{
+    return F[j].tipo[k] == D_DIGITAL && ad_no_lado(peca_fila(j, k), 1) == AD_REMENDO;
+}
 static int digital_acende(int j, int k, int l)
 {
     int base = l >= 0 && F[j].valor[l] > 0 ? F[j].valor[l] : 0;
-    return base + 1 + (F[j].calibre[k] ? 1 : 0);
+    return base + 1 + (F[j].calibre[k] ? 1 : 0) + (digital_remendado(j, k) ? 2 : 0);
 }
 // Algum Egoista valendo antes do dado k?
 static int egoista_antes(int j, int k)
@@ -508,15 +516,17 @@ static void aplica_regra(int j, int k)
         poe_tag(f, k, "=%d", v);
     }
     // Digital: acende o ultimo dado que vale +1 (primeiro da sequencia, 1). Nunca cai.
+    // Com pane ("BUG"), nao acende: vale 0 (o lance escondido tambem).
     if (ef == EF_DIGITAL) {
-        v = f->valor[k] = digital_acende(j, k, l);
+        if (digital_bugado(j, k)) v = f->valor[k] = f->cru[k] = 0;
+        else v = f->valor[k] = digital_acende(j, k, l);
         lado_vira(j, k, v);
     }
     // Eco: tira o mesmo do primeiro dado que vale (ate 6); sendo ele o primeiro,
     // ou passando de 6, fica com o que rolou.
     if (ef == EF_ECO) {
         int p0 = -1;
-        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO) p0 = i;
+        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) p0 = i;   // (pula o Digital com pane)
         if (p0 >= 0 && f->valor[p0] <= TIPO[t].lados) {
             v = f->valor[k] = f->valor[p0];
             lado_vira(j, k, v);
@@ -552,7 +562,8 @@ static void aplica_regra(int j, int k)
             if (f->cru[k] == 1) f->cru[k] = 3;
             if (f->lado[k] != 1) poe_tag(f, k, "=3");
             am_disparou |= AM_BIT(A_PRENSA);
-        } else if (f->lado[k] == 1 && !f->copiou[k] && (ef == EF_SORTE_REVES || v == remenda_de(j, t, peca_fila(j, k), 1)))
+        } else if (f->lado[k] == 1 && !f->copiou[k] && ef != EF_DIGITAL   // (o lado unico do Digital nao e o 1)
+                   && (ef == EF_SORTE_REVES || v == remenda_de(j, t, peca_fila(j, k), 1)))
             am_disparou |= AM_BIT(A_PRENSA);     // caiu no lado 1: ela fez o 3 (no Sorte/Reves, o da Sorte)
         // (a previa passa por aqui tambem; calcula_desfecho repoe am_disparou)
     }
@@ -684,12 +695,12 @@ static void aplica_regra(int j, int k)
             poe_tag(f, k, "+6");
         }
         // Dobro: so o dado logo depois dele na sequencia (com o Dobro valendo).
-        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_DOBRO && f->valor[l] <= 3) {
+        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_DOBRO && f->valor[l] <= 3 && !digital_bugado(j, k)) {
             f->dobra[k] = 1;
             poe_tag(f, k, "x2");
         }
         // Ferreiro com 4 valendo logo antes: +4 no fim, se os dois ficarem.
-        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_FERREIRO && f->valor[l] >= FERREIRO_ARMA)
+        if (l >= 0 && l == k - 1 && TIPO[tipo_de(j, l)].efeito == EF_FERREIRO && f->valor[l] >= FERREIRO_ARMA && !digital_bugado(j, k))
             poe_tag_fim(f, k, "+%d", FERREIRO_FORJA);
         if ((ef == EF_COBRADOR && fichas_ini[outro(j)] > fichas_ini[j])     // atras: a Pobreza rende
             || (ef == EF_FICHAS && fichas_ini[j] > fichas_ini[outro(j)])) {   // na frente: a Riqueza rende
@@ -745,9 +756,10 @@ static void aplica_regra(int j, int k)
         }
         // Amuletos: Dado de Ouro (+2 no numero maximo), Peso Pena (+1 nos de
         // 2 e 4 lados).
-        // Nada mexe no Universo: nenhum amuleto nem trunfo.
+        // Nada mexe no Universo: nenhum amuleto nem trunfo. O Digital com pane
+        // (BUG) vale 0: nenhum bonus.
         int am_b = 0;
-        if (ef != EF_UNIVERSO) {
+        if (ef != EF_UNIVERSO && !digital_bugado(j, k)) {
             if (tem_am(j, A_OURO) && v == TIPO[t].lados) { am_b += 2; am_disparou |= AM_BIT(A_OURO); }
             if (tem_am(j, A_PENA) && (TIPO[t].lados == 2 || TIPO[t].lados == 4)) { am_b += 1; am_disparou |= AM_BIT(A_PENA); }
             if (tem_am(j, A_PESADO) && TIPO[t].lados == 6) { am_b += 1; am_disparou |= AM_BIT(A_PESADO); }
@@ -821,10 +833,13 @@ static void aplica_regra(int j, int k)
             else snprintf(veredito, sizeof veredito, "Revólver carrega: %d de %d balas", fixo_de(j, k) + 1, REVOLVER_BALAS);
         } else if (ef == EF_UNIVERSO) {
             snprintf(veredito, sizeof veredito, "BIG BANG! O Universo pontua %d", vale);
+        } else if (ef == EF_DIGITAL && digital_bugado(j, k)) {
+            snprintf(veredito, sizeof veredito, "BUG! O Digital não acende: vale 0, e a sequência não o vê");
         } else if (ef == EF_DIGITAL) {
-            if (l >= 0) snprintf(veredito, sizeof veredito, "Digital acende %d: o %d +%d", v, f->valor[l] > 0 ? f->valor[l] : 0,
-                                 v - (f->valor[l] > 0 ? f->valor[l] : 0));
-            else snprintf(veredito, sizeof veredito, "Digital acende %d: o primeiro da sequência", v);
+            const char *rem = digital_remendado(j, k) ? " (Remendo +2)" : "";
+            if (l >= 0) snprintf(veredito, sizeof veredito, "Digital acende %d: o %d +%d%s", v, f->valor[l] > 0 ? f->valor[l] : 0,
+                                 v - (f->valor[l] > 0 ? f->valor[l] : 0), rem);
+            else snprintf(veredito, sizeof veredito, "Digital acende %d: o primeiro da sequência%s", v, rem);
         } else if (ef == EF_RELOGIO) {
             snprintf(veredito, sizeof veredito, "Relógio marca %d: pontua %d", f->cru[k], vale);
         } else if (ef == EF_TERREMOTO && v >= TERREMOTO_DE) {

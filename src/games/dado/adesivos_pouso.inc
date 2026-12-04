@@ -44,13 +44,17 @@ static bool lado_em_jogo(int q, int i, int l)
     }
     return false;
 }
+// Os lados livres do dado i de q que podem pegar um adesivo. O embrulho do
+// Papai Noel e um Presente so por fora: os lados sao os do dado de dentro (o
+// d4 nao ganha adesivo no lado 6; o Digital e o Vazio, so no lado unico).
 static int pega_lados(int q, int i, uint8_t *lados)
 {
-    const peca_t *p = &J[q].col[i];
-    if (cosmo_oculto(p->tipo)) return 0;
+    peca_t v = J[q].col[i];
+    if (q == 0 && i == embrulho && v.tipo == D_PRESENTE) v.tipo = embrulho_tipo;
+    if (cosmo_oculto(v.tipo)) return 0;
     int n = 0;
-    for (int l = ad_lado_min(p->tipo); l <= ad_lado_max(p->tipo) && l <= AD_LADOS; l++)
-        if (ad_lado_serve(p, l) && !ad_no_lado(p, l) && !lado_em_jogo(q, i, l)) lados[n++] = (uint8_t)l;
+    for (int l = ad_lado_min(v.tipo); l <= ad_lado_max(v.tipo) && l <= AD_LADOS; l++)
+        if (ad_lado_serve(&v, l) && !ad_no_lado(&v, l) && !lado_em_jogo(q, i, l)) lados[n++] = (uint8_t)l;
     return n;
 }
 static int pega_dado(int q, uint32_t h)

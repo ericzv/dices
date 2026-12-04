@@ -1027,6 +1027,10 @@ static void desenha_lance(void)
 
 static void peca_parada(float x, float y, float r, peca_t p, int dono)
 {
+    if (p.tipo == D_DIGITAL) {                   // o visor na mao: "BUG" com pane; com o Remendo, "+3"
+        digital_bug = digital_com_bug(&p);
+        digital_mais = ad_no_lado(&p, 1) == AD_REMENDO ? 3 : 1;
+    }
     marca_nivel = p.fixo;
     desenha_dado(x, y, r, p.tipo, dono, 0, p.fixo, 0, false);
     marca_nivel = -1;
@@ -2128,6 +2132,7 @@ static void desenha_fila(int j)
         // O Digital que acabou de entrar: o visor acende.
         if (t == D_DIGITAL && fase == F_VEREDITO && j == vez && k == f->lancados - 1 && t_fase < DIGITAL_ACENDE)
             digital_q = t_fase / DIGITAL_ACENDE;
+        if (t == D_DIGITAL && k < f->lancados) digital_bug = digital_bugado(j, k);   // a pane: "BUG" no visor
         if (engolido) {                          // puxado pelo Buraco Negro: gira e chega mais perto
             giro = p * p * 9;
             x += (int)((SLOT_X(e->de_k) - x) * 0.25f * (p < 0.75f ? p / 0.75f : 1));
@@ -2234,6 +2239,7 @@ static void desenha_fila(int j)
         face_curinga = false;
         carrossel_giro = 0;
         digital_q = 1;
+        digital_bug = 0;
         risca_anima(9);
         if (golpe && giro < 0.5f) {                           // as trincas crescem do meio
             float qg = (t_relogio - vis_golpe_t[j][k]) / 0.22f;
@@ -2331,14 +2337,16 @@ static void desenha_fila(int j)
             // arco tracejado sai do dado com que este se compara e passa por cima dela.
             if (k > 0 && t != D_PONTE) {
                 int a = anulou_a >= 0 && anulou_a < k ? anulou_a : ultimo_da_regra(j, f->est, k);
-                bool ponte = false, corretivo = false, transp = false;
+                bool ponte = false, corretivo = false, transp = false, bug = false;
                 for (int i = a + 1; a >= 0 && i < k; i++) {
                     ponte |= f->tipo[i] == D_PONTE;
                     corretivo |= f->est[i] == V_VALIDO && ad_fila(j, i) == AD_CORRETIVO;
-                    transp |= f->est[i] == V_VALIDO && sequencia_nao_ve(j, i);
+                    bug |= f->est[i] == V_VALIDO && digital_bugado(j, i);
+                    transp |= f->est[i] == V_VALIDO && sequencia_nao_ve(j, i) && !digital_bugado(j, i);
                 }
-                if (ponte || corretivo || transp) {
-                    uint16_t c_arco = ponte ? cor_dado(D_PONTE) : ADESIVO[corretivo ? AD_CORRETIVO : AD_TRANSPARENTE].fundo;
+                if (ponte || corretivo || transp || bug) {
+                    uint16_t c_arco = ponte ? cor_dado(D_PONTE) : corretivo ? ADESIVO[AD_CORRETIVO].fundo
+                                    : transp ? ADESIVO[AD_TRANSPARENTE].fundo : RGB(255, 74, 58);   // (o Digital com pane: o vermelho do BUG)
                     int x0 = SLOT_X(a), yy = (int)(y - pulo) - R - 4;
                     float q = t_fase / 0.35f;
                     for (int d = 0; d <= 24; d++) {
@@ -3266,7 +3274,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 }
             }
             char t[32];
-            snprintf(t, sizeof t, "pegou no lado %d", bi < J[e->de_j].n_col ? lado_mostra(J[e->de_j].col[bi].tipo, l) : l);
+            snprintf(t, sizeof t, "pegou no lado %s", lado_txt(bi < J[e->de_j].n_col ? J[e->de_j].col[bi].tipo : -1, l));
             pega_rotulo(tx, ty, q, t, VERDE[0]);
         }
         break;
@@ -3304,7 +3312,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 if ((i + (int)(t_fase * 12)) % 2) gfx_rect(tx + (int)(cosf(an) * rr), ty + (int)(sinf(an) * rr * 0.8f), 2, 2, LUZ);
             }
             char t[48];
-            snprintf(t, sizeof t, "copiou no lado %d", lado_mostra(J[q].col[bi].tipo, l));
+            snprintf(t, sizeof t, "copiou no lado %s", lado_txt(J[q].col[bi].tipo, l));
             pega_rotulo(tx, ty, q3, t, LUZ);
         }
         break;
@@ -3389,7 +3397,7 @@ static void desenha_adesivo_agindo(const evento_t *e, float p, int ax, int ay)
                 gfx_rect(x, y, 2, 2, LAMA[1]);
             }
             char t[32];
-            if (pegou && e->valor == 1) snprintf(t, sizeof t, "sujou o lado %d", bi < J[r].n_col ? lado_mostra(J[r].col[bi].tipo, l) : l);
+            if (pegou && e->valor == 1) snprintf(t, sizeof t, "sujou o lado %s", lado_txt(bi < J[r].n_col ? J[r].col[bi].tipo : -1, l));
             else if (pegou) snprintf(t, sizeof t, "sujou %d lados", e->valor);
             else snprintf(t, sizeof t, "não grudou");
             pega_rotulo(tx, ty, q < 0.9f ? q : 0, t, pegou ? LAMA[3] : C_TEXTO_M);

@@ -168,9 +168,21 @@ static void run_de_13(run_t *r, const run13_t *v)
 // O que saiu do jogo, numa run salva de antes: o dado vira o liso do mesmo
 // tamanho (o Pincel, um d4) e o adesivo da loja, um Confete (os colados nos
 // dados ja somem pelo ad_no_lado).
+// O Digital passou a ter um lado so (v1.67): o de uma run salva de antes, com
+// adesivos em varios lados, fica so com o do lado mais baixo (no lado unico);
+// os outros somem.
+static void digital_um_lado(peca_t *p)
+{
+    if (p->tipo != D_DIGITAL) return;
+    uint8_t fica = AD_NADA;
+    for (int l = 1; l <= AD_LADOS && !fica; l++) if (ad_no_lado(p, l)) fica = p->ad[l - 1];
+    memset(p->ad, 0, sizeof p->ad);
+    p->ad[0] = fica;
+}
 static void aposenta_peca(peca_t *p)
 {
     if (p->tipo < D_N && aposentado(p->tipo)) p->tipo = D_D4;
+    digital_um_lado(p);
 }
 static void aposenta_run(run_t *r)
 {

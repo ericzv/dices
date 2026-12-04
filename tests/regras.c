@@ -11711,6 +11711,33 @@ int main(void)
             }
             CONFERE(!digital_com_bug(&(peca_t){ .tipo = D_D6, .ad = { AD_AVESSO } }) && ad_buga_digital(AD_BOMBA)
                     && !ad_buga_digital(AD_REMENDO), "so o Digital da pane, e so com os quatro");
+            // Com pane, nao ganha bonus nenhum: o Dado Pesado (+1 nos d6) passa
+            // por ele, e o Martir caido da +2 so nos que valem de verdade.
+            int modo0 = modo; amul_t am0 = amul[0];
+            modo = M_DESAFIO; amul[0] = AM_BIT(A_PESADO);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); d = fim();
+            CONFERE(d.total[0] == 5 && F[0].bonus[1] == 0, "Digital com BUG e o Dado Pesado: so o d6 ganha (total %d, bonus %d)",
+                    d.total[0], F[0].bonus[1]);
+            amul[0] = am0; modo = modo0;
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_MARTIR, 1); d = fim();
+            CONFERE(d.est[0][1] == V_VALIDO && d.total[0] == 0, "Digital com BUG e o Martir caido: nada para ele (total %d)", d.total[0]);
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga(0, D_CAPITAO, 5); d = fim();
+            CONFERE(d.total[0] == 4 + 5 + 2, "Digital com BUG e o Capitao: conta 2 dados, nao 3 (total %d)", d.total[0]);
+            // O Eco pula o Digital com pane: sem outro antes, fica com o que rolou.
+            limpa(); joga_ad(0, 1, 2); joga(0, D_ECO, 5);
+            CONFERE(F[0].valor[1] == 5, "Eco depois do Digital com BUG: fica com o 5 (%d)", F[0].valor[1]);
+            limpa(); joga_ad(0, 0, 3); joga_ad(0, 1, 2); joga(0, D_ECO, 5);
+            CONFERE(F[0].valor[2] == 3, "Eco depois do 3 e do Digital com BUG: copia o 3 (%d)", F[0].valor[2]);
+            // A Ficha Coringa do oponente pula o Digital com pane: vira o 5 de antes dele.
+            peca_t c10 = J[1].col[0], c11 = J[1].col[1];
+            J[1].col[0] = (peca_t){ .tipo = D_D6 }; J[1].col[1] = (peca_t){ .tipo = D_FICHA_CORINGA };
+            limpa();
+            joga_ad(0, 0, 5); joga_ad(0, 1, 2);
+            joga_ad(1, 0, 4); joga_espera(1, 1, 3);
+            d = fim();
+            CONFERE(F[1].valor[1] == 5 && d.est[1][0] == V_VALIDO && d.est[1][1] == V_VALIDO,
+                    "Ficha Coringa pula o Digital com BUG: vira o 5 (%d; est %d %d)", F[1].valor[1], d.est[1][0], d.est[1][1]);
+            J[1].col[0] = c10; J[1].col[1] = c11;
         }
         ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
         {   // a run salva de antes: fica o adesivo do lado mais baixo, no lado unico; os outros somem

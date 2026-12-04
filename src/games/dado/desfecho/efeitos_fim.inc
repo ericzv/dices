@@ -114,9 +114,18 @@ static void texto_fica(char *s, size_t n, int j, const int8_t *mult, uint8_t mas
 // A Ampulheta: +1 a cada 3 rodadas ja jogadas, ate +4.
 static int ampulheta(void) { int n = (rodada - 1) / 3; return n < 0 ? 0 : n > 4 ? 4 : n; }
 
+// O Digital com pane (BUG) vale 0 e nao ganha bonus nenhum (nem perde: o
+// -5 do Tudo ou Nada passa por ele). Os que dao +N por dado valendo o pulam.
+static bool rende(int j, const uint8_t *est, int i) { return est[i] == V_VALIDO && !digital_bugado(j, i); }
+static void tira_bugados(evento_t *e, int j)
+{
+    for (int i = 0; e && i < F[j].lancados && i < N_FILA; i++)
+        if (digital_bugado(j, i)) { e->mascara &= (uint8_t)~(1 << i); e->por_dado[i] = 0; }
+}
 // +n no dado i de j, marcado na mascara e anotado em por (para o evento).
 static void bonus_em(desfecho_t *d, int j, int i, int n, uint8_t *mask, int8_t *por)
 {
+    if (digital_bugado(j, i)) return;
     d->bonus[j][i] = (int8_t)(d->bonus[j][i] + n);
     *mask |= (uint8_t)(1 << i);
     por[i] = (int8_t)n;
@@ -224,7 +233,7 @@ static void fim_bonus(desfecho_t *d, int j, bool gera)
     // Ferreiro valendo com 4: +FERREIRO_FORJA no dado logo depois dele, se este termina valendo.
     for (int k = 0; k + 1 < f->lancados && k + 1 < N_FILA; k++) {
         if (est[k] != V_VALIDO || TIPO[tipo_de(j, k)].efeito != EF_FERREIRO || f->valor[k] < FERREIRO_ARMA) continue;
-        if (est[k + 1] != V_VALIDO) continue;
+        if (!rende(j, est, k + 1)) continue;
         d->bonus[j][k + 1] += FERREIRO_FORJA;
         evento_t *e = evento(gera, EV_BONUS, j, k, 0, 0, 0, "Ferreiro forja +%d no %d", FERREIRO_FORJA, f->valor[k + 1]);
         if (e) { e->mascara = (uint8_t)(1 << (k + 1)); e->por_dado[k + 1] = FERREIRO_FORJA; }
@@ -234,7 +243,7 @@ static void fim_bonus(desfecho_t *d, int j, bool gera)
     // +SENTINELA_PTS, se terminar valendo.
     for (int k = 0; k < f->lancados && k < N_FILA; k++) {
         int l = f->guarda[k] - 1;
-        if (l < 0 || l >= N_FILA || TIPO[tipo_de(j, k)].efeito != EF_SENTINELA || est[l] != V_VALIDO) continue;
+        if (l < 0 || l >= N_FILA || TIPO[tipo_de(j, k)].efeito != EF_SENTINELA || !rende(j, est, l)) continue;
         d->bonus[j][l] += SENTINELA_PTS;
         evento_t *e = evento(gera, EV_BONUS, j, k, 0, 0, 0, "Sentinela cai protegendo: +%d no %d", SENTINELA_PTS, f->valor[l]);
         if (e) { e->mascara = (uint8_t)(1 << l); e->por_dado[l] = SENTINELA_PTS; }
@@ -415,6 +424,8 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
 {
     const fila_t *f = &F[j];
     const uint8_t *est = d->est[j];
+    int rendem = 0;                              // os valendo que ganham +N por dado (o Digital com pane, nao)
+    for (int k = 0; k < f->lancados && k < N_FILA; k++) rendem += rende(j, est, k);
 
     int dados = pontos_fila(j, d->est[j], d->bonus[j], d->mult[j]) + d->roubo_val[j];
     for (int k = 0; k < f->lancados && k < N_FILA; k++) {
@@ -453,11 +464,12 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
     for (int c = 0; c < f->lancados && c < N_FILA; c++) {
         if (tipo_de(j, c) != D_CHECKPOINT || est[c] != V_VALIDO) continue;
         int n = 0;
-        for (int i = c + 1; i < f->lancados && i < N_FILA; i++) n += est[i] == V_VALIDO;
+        for (int i = c + 1; i < f->lancados && i < N_FILA; i++) n += rende(j, est, i);
         if (!n) continue;
         evento_t *e = extra(d, gera, j, c, 3 * n, "Checkpoint: %d dado%s depois dele, +%d",
                             n, n > 1 ? "s" : "", 3 * n);
         marca_validos(e, est, c + 1, f->lancados, 3);
+        tira_bugados(e, j);
     }
     // Daqui ate o fim, os bonus fixos, fora dos multiplicadores (no mesmo
     // lugar da Semente): Jingle Bells, Estrela de Belem, Meia na Lareira, a
@@ -487,11 +499,12 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
     int ult = f->lancados - 1;
     if (ult >= 0 && ult < N_FILA && est[ult] == V_VALIDO && TIPO[tipo_de(j, ult)].efeito == EF_ESTRELA) {
         int n = 0;
-        for (int i = 0; i < ult; i++) n += est[i] == V_VALIDO;
+        for (int i = 0; i < ult; i++) n += rende(j, est, i);
         if (n) {
             evento_t *e = extra(d, gera, j, ult, ESTRELA_PTS * n, "Estrela de Belém no topo: %d dado%s, +%d",
                                 n, n > 1 ? "s" : "", ESTRELA_PTS * n);
             marca_validos(e, est, 0, ult, ESTRELA_PTS);
+            tira_bugados(e, j);
         }
     }
     // Meia na Lareira: valendo, paga o que guardou (fora dos multiplicadores);
@@ -524,11 +537,12 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
         if (est[k] != V_ANULADO || TIPO[tipo_de(j, k)].efeito != EF_REVOLVER || !revolver_dispara(fixo_de(j, k))) continue;
         extra(d, gera, j, k, REVOLVER_TIRO, "Revólver anulado: o tiro já saiu, +%d", REVOLVER_TIRO);
     }
-    for (int k = 0; k < f->lancados && valendo; k++) {    // Martir caido: +2 em cada um que vale
+    for (int k = 0; k < f->lancados && rendem; k++) {     // Martir caido: +2 em cada um que vale
         if (est[k] != V_ANULADO || TIPO[tipo_de(j, k)].efeito != EF_MARTIR) continue;
-        evento_t *e = extra(d, gera, j, k, 2 * valendo, "Mártir anulado: +2 em %d dado%s",
-                            valendo, valendo > 1 ? "s" : "");
+        evento_t *e = extra(d, gera, j, k, 2 * rendem, "Mártir anulado: +2 em %d dado%s",
+                            rendem, rendem > 1 ? "s" : "");
         marca_validos(e, est, 0, f->lancados, 2);
+        tira_bugados(e, j);
     }
     for (int k = 0; k < f->lancados && k < N_FILA; k++) {
         if (est[k] != V_VALIDO) continue;
@@ -549,9 +563,10 @@ static void fim_fixos(desfecho_t *d, int j, bool gera, int valendo, int anulados
             }
             extra(d, gera, j, k, nt, "Prisma: %d tipo%s de dado, +%d", nt, nt > 1 ? "s" : "", nt);
         } else if (ef == EF_CAPITAO) {               // +1 por dado seu valendo, ele incluido
-            evento_t *e = extra(d, gera, j, k, valendo, "Capitão: %d dado%s, +%d",
-                                valendo, valendo > 1 ? "s" : "", valendo);
+            evento_t *e = extra(d, gera, j, k, rendem, "Capitão: %d dado%s, +%d",
+                                rendem, rendem > 1 ? "s" : "", rendem);
             marca_validos(e, est, 0, f->lancados, 1);
+            tira_bugados(e, j);
         } else if (ef == EF_TRONO && k == FILA_NORMAL - 1 && valendo == f->lancados) {
             d->semente[j] += TRONO_BONUS;            // o 4o da fila, e nenhum dos seus caiu
             evento(gera, EV_EXTRA, j, k, j, 0, TRONO_BONUS, "Trono: a sequência inteira válida, +%d", TRONO_BONUS);

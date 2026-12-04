@@ -298,7 +298,8 @@ static int alvo_curinga(int j)
 {
     const fila_t *r = &F[outro(j)];
     for (int i = r->lancados - 1; i >= 0; i--)
-        if (r->est[i] == V_VALIDO && !r->escondido[i] && !r->curinga[i] && !r->gira[i] && r->tipo[i] != D_UNIVERSO) return i;
+        if (r->est[i] == V_VALIDO && !r->escondido[i] && !r->curinga[i] && !r->gira[i] && r->tipo[i] != D_UNIVERSO
+            && !digital_bugado(outro(j), i)) return i;   // (o Digital com pane, BUG: pula, como se nao estivesse la)
     return -1;
 }
 // Alguma Ficha Coringa de j ainda com o curinga para cima?
@@ -525,7 +526,7 @@ static void aplica_regra(int j, int k)
     // ou passando de 6, fica com o que rolou.
     if (ef == EF_ECO) {
         int p0 = -1;
-        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO) p0 = i;
+        for (int i = 0; i < k && p0 < 0; i++) if (f->est[i] == V_VALIDO && !digital_bugado(j, i)) p0 = i;   // (o Digital com pane, nao)
         if (p0 >= 0 && f->valor[p0] <= TIPO[t].lados) {
             v = f->valor[k] = f->valor[p0];
             lado_vira(j, k, v);
@@ -755,9 +756,10 @@ static void aplica_regra(int j, int k)
         }
         // Amuletos: Dado de Ouro (+2 no numero maximo), Peso Pena (+1 nos de
         // 2 e 4 lados).
-        // Nada mexe no Universo: nenhum amuleto nem trunfo.
+        // Nada mexe no Universo: nenhum amuleto nem trunfo. O Digital com pane
+        // (BUG) vale 0: nenhum bonus.
         int am_b = 0;
-        if (ef != EF_UNIVERSO) {
+        if (ef != EF_UNIVERSO && !digital_bugado(j, k)) {
             if (tem_am(j, A_OURO) && v == TIPO[t].lados) { am_b += 2; am_disparou |= AM_BIT(A_OURO); }
             if (tem_am(j, A_PENA) && (TIPO[t].lados == 2 || TIPO[t].lados == 4)) { am_b += 1; am_disparou |= AM_BIT(A_PENA); }
             if (tem_am(j, A_PESADO) && TIPO[t].lados == 6) { am_b += 1; am_disparou |= AM_BIT(A_PESADO); }

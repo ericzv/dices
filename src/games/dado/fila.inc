@@ -44,7 +44,8 @@ static void tira_tag(fila_t *f, int k) { f->tag[k][0] = f->tag_num[k][0] = f->ta
 // O ultimo que vale e que a regra da fila enxerga: a Ponte e o dado no lado
 // do Corretivo ou do Transparente ficam de fora (o dado depois compara com o
 // de antes deles).
-static bool sequencia_nao_ve(int j, int k) { return ad_fila(j, k) == AD_TRANSPARENTE; }   // como a Ponte: nem cai, nem derruba
+static bool digital_bugado(int j, int k);
+static bool sequencia_nao_ve(int j, int k) { return ad_fila(j, k) == AD_TRANSPARENTE || digital_bugado(j, k); }   // como a Ponte: nem cai, nem derruba
 // O Oculto ainda escondido, a Ficha Coringa com o curinga para cima e o
 // Carrossel girando cortam a sequencia: o dado depois deles nao compara com
 // ninguem (como depois do Vazio) ate o fim, quando eles param e a sequencia
@@ -131,6 +132,8 @@ static const peca_t *peca_fila(int j, int k)
 // A Onda no lugar k veio da bolsa (a copia do Coringa nao vira Tsunami).
 static bool onda_da_bolsa(int j, int k) { const peca_t *p = peca_fila(j, k); return p && p->tipo == D_ONDA; }
 static int ad_fila(int j, int k) { return ad_no_lado(peca_fila(j, k), F[j].lado[k]); }
+// O Digital do lugar k de j com pane ("BUG": ad_buga_digital). A copia do Camaleao nao: os lados sao dele.
+static bool digital_bugado(int j, int k) { return F[j].tipo[k] == D_DIGITAL && digital_com_bug(peca_fila(j, k)); }
 // A Dupla Face no lado de cima do dado k de j: o adesivo do lado oposto (o de
 // baixo, virado para a mesa) tambem age. Devolve qual (0: nenhum - ou um que
 // ela nao faz agir: os do pouso e da regra da fila, o Patinho Feio, que ja age
@@ -330,11 +333,15 @@ static bool calibre_antes(int j, int k)
     return k > 0 && tipo_de(j, k - 1) == D_CALIBRE && F[j].est[k - 1] == V_VALIDO;
 }
 // O numero que o Digital acende depois do dado l (-1: nenhum antes): o dele
-// +1, seja qual for (o Calibre antes soma mais 1).
+// +1, seja qual for (o Calibre antes soma mais 1; o Remendo no lado unico, 2).
+static bool digital_remendado(int j, int k)
+{
+    return F[j].tipo[k] == D_DIGITAL && ad_no_lado(peca_fila(j, k), 1) == AD_REMENDO;
+}
 static int digital_acende(int j, int k, int l)
 {
     int base = l >= 0 && F[j].valor[l] > 0 ? F[j].valor[l] : 0;
-    return base + 1 + (F[j].calibre[k] ? 1 : 0);
+    return base + 1 + (F[j].calibre[k] ? 1 : 0) + (digital_remendado(j, k) ? 2 : 0);
 }
 // Algum Egoista valendo antes do dado k?
 static int egoista_antes(int j, int k)
@@ -508,8 +515,10 @@ static void aplica_regra(int j, int k)
         poe_tag(f, k, "=%d", v);
     }
     // Digital: acende o ultimo dado que vale +1 (primeiro da sequencia, 1). Nunca cai.
+    // Com pane ("BUG"), nao acende: vale 0 (o lance escondido tambem).
     if (ef == EF_DIGITAL) {
-        v = f->valor[k] = digital_acende(j, k, l);
+        if (digital_bugado(j, k)) v = f->valor[k] = f->cru[k] = 0;
+        else v = f->valor[k] = digital_acende(j, k, l);
         lado_vira(j, k, v);
     }
     // Eco: tira o mesmo do primeiro dado que vale (ate 6); sendo ele o primeiro,
@@ -822,10 +831,13 @@ static void aplica_regra(int j, int k)
             else snprintf(veredito, sizeof veredito, "Revólver carrega: %d de %d balas", fixo_de(j, k) + 1, REVOLVER_BALAS);
         } else if (ef == EF_UNIVERSO) {
             snprintf(veredito, sizeof veredito, "BIG BANG! O Universo pontua %d", vale);
+        } else if (ef == EF_DIGITAL && digital_bugado(j, k)) {
+            snprintf(veredito, sizeof veredito, "BUG! O Digital não acende: vale 0, e a sequência não o vê");
         } else if (ef == EF_DIGITAL) {
-            if (l >= 0) snprintf(veredito, sizeof veredito, "Digital acende %d: o %d +%d", v, f->valor[l] > 0 ? f->valor[l] : 0,
-                                 v - (f->valor[l] > 0 ? f->valor[l] : 0));
-            else snprintf(veredito, sizeof veredito, "Digital acende %d: o primeiro da sequência", v);
+            const char *rem = digital_remendado(j, k) ? " (Remendo +2)" : "";
+            if (l >= 0) snprintf(veredito, sizeof veredito, "Digital acende %d: o %d +%d%s", v, f->valor[l] > 0 ? f->valor[l] : 0,
+                                 v - (f->valor[l] > 0 ? f->valor[l] : 0), rem);
+            else snprintf(veredito, sizeof veredito, "Digital acende %d: o primeiro da sequência%s", v, rem);
         } else if (ef == EF_RELOGIO) {
             snprintf(veredito, sizeof veredito, "Relógio marca %d: pontua %d", f->cru[k], vale);
         } else if (ef == EF_TERREMOTO && v >= TERREMOTO_DE) {

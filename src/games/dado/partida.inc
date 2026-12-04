@@ -587,7 +587,8 @@ static int sorteia_valor_de(int t, int fixo, int x, const peca_t *p, int (*r)(in
     case EF_PREVISIVEL: *lado = (int8_t)previsivel_valor(fixo); break;   // 3, 4, 5... ate 12
     case EF_RELOGIO:  *lado = relogio_valor(); break;              // o numero da rodada
     case EF_VAZIO:    *lado = 1; return ad_no_lado(p, 1) == AD_REMENDO ? 2 : 0;   // um lado so: o do 0
-    case EF_DIGITAL:  *lado = 1; return remenda_lance(p, x);   // um lado so (o "- -"); o lance fica escondido: o visor acende depois
+    case EF_DIGITAL:  *lado = 1; return remenda_prensa(NULL, x, lance_prensa);   // um lado so (o "- -"); o lance fica escondido
+                                                                                   // (so a Prensa o muda): o visor acende depois
     default: break;
     }
     return remenda_lance(p, *lado);
@@ -719,8 +720,8 @@ static lance_t lanca_peca(int t, int fixo, const peca_t *pc, int (*r)(int))
     l.bonecas = bonecas_ult;
     l.menor1 = l.menor; l.lado1 = l.lado; l.antes1 = antes;
     int a = ad_no_lado(pc, l.lado);
-    l.reflete = a == AD_REFLEXIVO || a == AD_BOMBA;
-    l.bomba = a == AD_BOMBA;
+    l.reflete = (a == AD_REFLEXIVO || a == AD_BOMBA) && t != D_DIGITAL;   // (o Digital nao rola: no lado dele, os dois dao BUG)
+    l.bomba = l.reflete && a == AD_BOMBA;
     if (l.reflete) {
         // O Previsivel rola de novo de verdade: como um d12 comum, com os
         // adesivos (a escada segue contando do mesmo jeito).

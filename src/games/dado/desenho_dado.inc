@@ -3534,6 +3534,10 @@ static bool face_curinga;
 // de 0 a 1 acendendo (acabou de entrar), 1 aceso. Quem desenha avisa antes;
 // volta a 1 depois de cada dado.
 static float digital_q = 1;
+// O Digital com pane (digital_com_bug): o visor mostra "BUG" em vez do numero
+// (e do "+1" na mao). digital_mais: o que ele soma, na mao (o Remendo: +3).
+// Quem desenha avisa antes; voltam a 0 e 1 depois de cada dado.
+static int digital_bug, digital_mais = 1;
 
 // O adesivo do lado que esta para cima: quem desenha o dado na mesa avisa
 // antes (como o brilho de passagem), e a etiqueta vai na face, por baixo do
@@ -4123,20 +4127,36 @@ static void seg7(int x, int y, int e, int k, int hl, uint8_t m, uint16_t aceso, 
     for (int i = 0; i < 7; i++)
         if ((m >> i & 1) || apagado) gfx_rect(S[i][0], S[i][1], S[i][2], S[i][3], (m >> i & 1) ? aceso : apagado);
 }
-// O que o visor mostra: o numero (v), "+1" (na mao: o que ele faz) ou os
-// tracos (q < 0: ainda fora da sequencia). q de 0 a 1: acendendo - os
-// segmentos piscam ao acaso, acendem todos ("88") e entao o numero, num
-// clarao. zerado: anulado, o numero apagado.
-static void visor_digital(float cx, float cy, float r, int v, bool mais_um, float q, bool zerado)
+// O que o visor mostra: o numero (v), "+1" (na mao: o que ele faz; mais: o
+// quanto) ou os tracos (q < 0: ainda fora da sequencia). q de 0 a 1:
+// acendendo - os segmentos piscam ao acaso, acendem todos ("88") e entao o
+// numero, num clarao. zerado: anulado, o numero apagado. bug: a pane - na mao
+// e depois de acender, "BUG" em vermelho (tres letras, menores), que falha de vez em quando.
+static void visor_digital(float cx, float cy, float r, int v, bool mais_um, float q, bool zerado, bool bug, int mais)
 {
     int e = r >= 24 ? (int)(r / 12) : r >= 14 ? 2 : 1, k = (int)(r * 0.19f), hl = (int)(r * 0.24f);
     if (k < 1) k = 1;
     if (hl < 2) hl = 2;
     int w = 2 * e + hl, h = 3 * e + 2 * k, gap = e + 1;
     uint16_t apagado = RGB(36, 32, 29), aceso = zerado ? C_EBANO_B : C_LASER;
-    uint8_t m[2] = { SEG7[10], SEG7[10] };       // os tracos
+    uint8_t m[3] = { SEG7[10], SEG7[10], 0 };    // os tracos
     int n = 2;
-    if (mais_um) { m[0] = 0; m[1] = SEG7[1]; }
+    bool bug_agora = bug && (mais_um || q >= 0.50f);
+    if (bug_agora) {                             // "bUG": o b, o U e o G em sete segmentos
+        static const uint8_t BUG[3] = { 0x7C, 0x3E, 0x3D };
+        memcpy(m, BUG, 3);
+        n = 3;
+        int cabe = (int)(r * 1.12f);             // o vidro do visor: tres letras mais estreitas
+        hl = hl * 3 / 5 > 1 ? hl * 3 / 5 : 1;
+        gap = e;
+        while (3 * (2 * e + hl) + 2 * gap > cabe && (hl > 1 || e > 1)) {
+            if (hl > 1) hl--; else { e--; gap = e; }
+        }
+        w = 2 * e + hl;
+        h = 3 * e + 2 * k;
+        aceso = zerado ? C_EBANO_B : q >= 0.50f && q < 0.62f ? C_BRANCO : RGB(255, 74, 58);
+        apagado = 0;                             // (sem os segmentos apagados: as letras miudas se leem melhor)
+    } else if (mais_um) { m[0] = 0; m[1] = SEG7[mais >= 0 && mais <= 9 ? mais : 1]; }
     else if (q >= 0) {
         int vv = v < 0 ? 0 : v > 99 ? 99 : v;
         if (vv < 10) { n = 1; m[0] = SEG7[vv]; }
@@ -4149,9 +4169,13 @@ static void visor_digital(float cx, float cy, float r, int v, bool mais_um, floa
     } else if (q >= 0.30f && q < 0.50f) { m[0] = m[1] = 0x7F; n = 2; aceso = C_LASER; }   // "88"
     else if (q >= 0.50f && q < 0.62f) aceso = C_BRANCO;                   // o clarao do numero
     if (q < 0 && (int)(t_relogio * 3) % 2) aceso = C_VERDE;              // os tracos piscando devagar
+    if (bug_agora && !zerado && (q >= 0.62f || mais_um)) {                // a pane: de vez em quando uma letra falha
+        uint32_t hs = hash2((int)(t_relogio * 9), (int)cx * 7 + (int)cy);
+        if (hs % 13 == 0) m[hs >> 8 & 1 ? 2 : 0] = (uint8_t)(hs >> 12 & 0x7F);
+    }
     int x0 = (int)cx - (n * w + (n - 1) * gap) / 2, y0 = (int)cy - h / 2 - 1;
     for (int i = 0; i < n; i++) seg7(x0 + i * (w + gap), y0, e, k, hl, m[i], aceso, apagado);
-    if (mais_um) {                               // o "+" no lugar do primeiro algarismo
+    if (mais_um && !bug_agora) {                 // o "+" no lugar do primeiro algarismo
         int px = x0 + w / 2, py = y0 + h / 2;
         gfx_rect(px - hl / 2 - e + 1, py - e / 2, hl + 2 * e - 2, e, aceso);
         gfx_rect(px - e / 2, py - hl / 2 - e + 1, e, hl + 2 * e - 2, aceso);
@@ -4176,6 +4200,10 @@ static void desenha_dado_base(float cx, float cy, float r, int tipo, int dono,
     face_curinga = false;
     float dq = digital_q;
     digital_q = 1;
+    bool dbug = digital_bug;
+    int dmais = digital_mais;
+    digital_bug = 0;
+    digital_mais = 1;
     if (tipo == D_RELOGIO)                        // as horas do mostrador: as que tirou; na mao, as da rodada
         relogio_desta = vista == 2 && valor >= 1 && valor != SO_CORPO ? valor
                       : na_partida() ? relogio_valor() : 1 + (int)(t_relogio * 1.2f) % 12;
@@ -4414,7 +4442,7 @@ static void desenha_dado_base(float cx, float cy, float r, int tipo, int dono,
         return;
     }
     if (tipo == D_DIGITAL && valor != SO_CORPO) {   // o visor: "+1" na mao, os tracos no ar, o numero na sequencia
-        visor_digital(cx, cy, r, valor, vista == 0, vista == 1 || valor == LADO_TRACOS ? -1 : dq, zerado);   // (o lado sem numero: os tracos)
+        visor_digital(cx, cy, r, valor, vista == 0, vista == 1 || valor == LADO_TRACOS ? -1 : dq, zerado, dbug, dmais);   // (o lado sem numero: os tracos)
         if (zerado && vista) risca(cx, cy, r);
         return;
     }
@@ -4543,7 +4571,7 @@ static void sombra_px(uint16_t *buf, int cx, int cy, int R)
 typedef struct {                          // o rascunho que um dado deixa para o seguinte
     float brilho_passa, brilho_desta, digital_q, mca, msa, mcx, mcy, arte_du, arte_dv, acab_s24, acab_rx, acab_ry;
     float fx_escala, fx_dobra, fx_brilho, fx_onda;
-    int ad_face, relogio_desta, mat_desta, acab_desta, valor_desta, corpo_desta, beira_n;
+    int ad_face, relogio_desta, mat_desta, acab_desta, valor_desta, corpo_desta, beira_n, digital_bug, digital_mais;
     int caixa_fechada, face_curinga, ad_face_aceso, fx_some, corpo_apagado, rampas_ok, pq_pintou, brilho_apagado, aro_cruz;
     uint16_t pips_aro, pips_copia, pq_canto, rampas[4][4];
 } dc_resto_t;
@@ -4577,6 +4605,7 @@ static void dc_resto(dc_resto_t *s, bool guarda)
     DC_F(fx_escala, an_fx.escala); DC_F(fx_dobra, an_fx.dobra); DC_F(fx_brilho, an_fx.brilho); DC_F(fx_onda, an_fx.onda);
     DC_F(fx_some, an_fx.some);
     DC_V(ad_face); DC_V(relogio_desta); DC_V(mat_desta); DC_V(acab_desta); DC_V(valor_desta); DC_V(corpo_desta); DC_V(beira_n);
+    DC_V(digital_bug); DC_V(digital_mais);
     DC_V(caixa_fechada); DC_V(face_curinga); DC_V(ad_face_aceso); DC_V(corpo_apagado); DC_V(rampas_ok); DC_V(pq_pintou);
     DC_V(brilho_apagado); DC_V(aro_cruz); DC_V(pips_aro); DC_V(pips_copia); DC_V(pq_canto);
 #undef DC_V

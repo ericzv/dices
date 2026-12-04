@@ -1424,6 +1424,8 @@ static void cola_rodape(const char *s)
     else rodape_run(s);
 }
 
+// O aviso, escolhendo o Digital para o Reflexivo, o Chumbo, o Avesso ou o Papel Bomba.
+#define LJ_AVISO_BUG "Esse adesivo quebra o dado digital"
 // 1: qual dado. Os sem lado livre ficam apagados.
 static void lj_cola_dados(void)
 {
@@ -1460,6 +1462,8 @@ static void lj_cola_dados(void)
     if (livres && !ad_cabe_o(pc, a)) { snprintf(s, sizeof s, "já tem dois Chumbos, o máximo"); livres = 0; }
     txt_c(GFX_W / 2, ty + 22, s, livres ? C_MARFIM_S : C_VINHO_CLR, false);
     if (t_lj_aviso > 0) txt_c(GFX_W / 2, ty + 22 + TXT_H, lj_aviso, C_VINHO_CLR, true);
+    else if (livres && pc->tipo == D_DIGITAL && ad_buga_digital(a))   // o aviso: no Digital, esse adesivo da pane (BUG)
+        txt_c(GFX_W / 2, ty + 22 + TXT_H, LJ_AVISO_BUG, C_VINHO_CLR, true);
     botao_clique(MESA_X1 - 10, MESA_Y0 + 8, "voltar", KEY_BKSP);
     cola_rodape(cola_premio ? "setas escolhem  ·  ENTER escolhe o dado  ·  BACKSPACE volta"
                             : "setas escolhem  ·  ENTER escolhe o dado  ·  I detalhes  ·  BACKSPACE volta");
@@ -1569,6 +1573,8 @@ static void lj_cola_lados(void)
         txt_c(GFX_W / 2, ty, s, C_OURO, true);
     }
     if (t_lj_aviso > 0) txt_c(GFX_W / 2, ty + 2 * TXT_H, lj_aviso, C_VINHO_CLR, true);
+    else if (t == D_DIGITAL && ad_buga_digital(a) && !lj_vira && !ja)   // o aviso, ate colar
+        txt_c(GFX_W / 2, ty + 2 * TXT_H, LJ_AVISO_BUG, C_VINHO_CLR, true);
     else if (t == D_QUEBRADO && !lj_vira && !t_lj_cola) {   // por que so um lado
         snprintf(s, sizeof s, "o Quebrado não rola: mostra sempre o %d, e só esse lado vale", (int8_t)pc->fixo);
         txt_c(GFX_W / 2, ty + 2 * TXT_H, s, C_MARFIM_S, false);

@@ -11671,6 +11671,48 @@ int main(void)
         CONFERE(!strcmp(lado_txt(D_DIGITAL, 1), "- -") && !strcmp(lado_txt(D_VAZIO, 1), "0") && !strcmp(lado_txt(D_D6, 4), "4")
                 && !strcmp(lado_txt(-1, 7), "7") && lado_mostra(D_DIGITAL, 1) == LADO_TRACOS,
                 "o lado do Digital se le \"- -\" (%s)", lado_txt(D_DIGITAL, 1));
+        // O Remendo no lado unico: acende +2 (depois do 4, o 7; primeiro, o 3);
+        // o lance escondido nao muda (o 1 segue 1).
+        ad_cola(&J[0].col[1], 1, AD_NADA); ad_cola(&J[0].col[1], 1, AD_REMENDO);
+        limpa();
+        joga_ad(0, 0, 4); joga_ad(0, 1, 1);
+        CONFERE(F[0].valor[1] == 7 && F[0].cru[1] == 1 && F[0].est[1] == V_VALIDO,
+                "Digital com Remendo depois do 4: acende 7 (%d, escondido %d)", F[0].valor[1], F[0].cru[1]);
+        limpa();
+        joga_ad(0, 1, 5);
+        CONFERE(F[0].valor[0] == 3, "Digital com Remendo abrindo a sequencia: acende 3 (%d)", F[0].valor[0]);
+        {   // e no lance de verdade: o escondido e o sorteado (so a Prensa o muda)
+            int menor, lado, antes;
+            lance_prensa = false;
+            int x = sorteia_peca(D_DIGITAL, 0, &J[0].col[1], sempre_um, &menor, &lado, &antes);
+            CONFERE(x == 1 && lado == 1, "Digital com Remendo: o lance escondido 1 segue 1 (%d, lado %d)", x, lado);
+        }
+        // A pane: Reflexivo, Chumbo, Avesso ou Papel Bomba no lado unico. O
+        // visor mostra BUG, vale 0, nao cai e a sequencia nao o ve: o 3 de
+        // depois compara com o 4 de antes dele (como sem o Digital).
+        {
+            limpa(); joga_ad(0, 0, 4); joga_ad(0, 2, 3);
+            uint8_t e0 = F[0].est[0], e1 = F[0].est[1];
+            static const uint8_t BUGA[4] = { AD_REFLEXIVO, AD_CHUMBO, AD_AVESSO, AD_BOMBA };
+            for (int b = 0; b < 4; b++) {
+                ad_cola(&J[0].col[1], 1, BUGA[b]);
+                limpa();
+                joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga_ad(0, 2, 3);
+                d = fim();
+                CONFERE(digital_bugado(0, 1) && F[0].valor[1] == 0 && F[0].cru[1] == 0 && d.est[0][1] == V_VALIDO
+                        && F[0].est[0] == e0 && F[0].est[2] == e1 && refaz_igual(0),
+                        "Digital com %s: BUG, vale 0 e a sequencia nao o ve (%d %d %d; sem ele %d %d)", ADESIVO[BUGA[b]].nome,
+                        F[0].est[0], F[0].est[1], F[0].est[2], e0, e1);
+                limpa();
+                joga_ad(0, 0, 4); joga_ad(0, 1, 2); joga_ad(0, 2, 5);
+                CONFERE(F[0].est[0] == V_VALIDO && F[0].est[2] == V_VALIDO, "Digital com %s: o 5 depois do 4 vale", ADESIVO[BUGA[b]].nome);
+                lance_t l = lanca_peca(D_DIGITAL, 0, &J[0].col[1], sempre_um);
+                CONFERE(!l.reflete && !l.bomba && l.lado == 1, "Digital com %s: nao rola de novo", ADESIVO[BUGA[b]].nome);
+            }
+            CONFERE(!digital_com_bug(&(peca_t){ .tipo = D_D6, .ad = { AD_AVESSO } }) && ad_buga_digital(AD_BOMBA)
+                    && !ad_buga_digital(AD_REMENDO), "so o Digital da pane, e so com os quatro");
+        }
+        ad_cola(&J[0].col[1], 1, AD_CORRETIVO);
         {   // a run salva de antes: fica o adesivo do lado mais baixo, no lado unico; os outros somem
             peca_t pd = { .tipo = D_DIGITAL }, p6 = { .tipo = D_D6 };
             ad_cola(&pd, 3, AD_ETIQUETA); ad_cola(&pd, 5, AD_CONFETE);

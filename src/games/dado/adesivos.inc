@@ -346,6 +346,12 @@ static const char *lado_txt(int t, int l)
     return s;
 }
 static int ad_n_lados(int t) { return ad_lado_max(t) - ad_lado_min(t) + 1; }
+// O Digital nao rola: o Reflexivo, o Chumbo, o Avesso e o Papel Bomba no lado
+// unico dele dao pane - o visor mostra "BUG", ele vale 0 e a sequencia nao o
+// ve (o proximo compara com o de antes dele). Sempre, chegue o adesivo como
+// chegar (a loja, o Xerox, o Camelo, o pacote).
+static bool ad_buga_digital(int a) { return a == AD_REFLEXIVO || a == AD_CHUMBO || a == AD_AVESSO || a == AD_BOMBA; }
+static bool digital_com_bug(const peca_t *p) { return p && p->tipo == D_DIGITAL && ad_buga_digital(ad_no_lado(p, 1)); }
 // O lado do avesso: o 1 do d6 e o 6; o 4 do Lastro, o 12.
 static int ad_oposto(int t, int lado) { return ad_lado_min(t) + ad_lado_max(t) - lado; }
 // O lado l dele chega a ficar para cima? O Quebrado nao rola: mostra sempre
